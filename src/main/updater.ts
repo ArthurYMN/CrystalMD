@@ -11,8 +11,8 @@ import {
   classifyServerChannel,
   compareSemver,
   computePublicKeyFingerprint,
-  DEFAULT_LINGJING_UPDATE_PUBLIC_KEY_PEM,
-  DEFAULT_LINGJING_UPDATE_SERVER_URLS,
+  DEFAULT_UPDATE_PUBLIC_KEY_PEM,
+  DEFAULT_UPDATE_SERVER_URLS,
   normalizeServerUrls,
   sanitizeUpdaterError,
   selectBestAssetForPlatform,
@@ -23,8 +23,8 @@ export {
   classifyServerChannel,
   compareSemver,
   computePublicKeyFingerprint,
-  DEFAULT_LINGJING_UPDATE_PUBLIC_KEY_PEM,
-  DEFAULT_LINGJING_UPDATE_SERVER_URLS,
+  DEFAULT_UPDATE_PUBLIC_KEY_PEM,
+  DEFAULT_UPDATE_SERVER_URLS,
   normalizeServerUrls,
   sanitizeUpdaterError,
   selectBestAssetForPlatform,
@@ -74,7 +74,7 @@ export class CrystalUpdater {
 
   private resolvePublicKeyPem(): string {
     const custom = this.stateStore.getPublicState().customUpdatePublicKey?.trim();
-    return custom || DEFAULT_LINGJING_UPDATE_PUBLIC_KEY_PEM;
+    return custom || DEFAULT_UPDATE_PUBLIC_KEY_PEM;
   }
 
   private resolveServerCandidates(): Array<{ url: string; isCustom: boolean }> {
@@ -85,7 +85,7 @@ export class CrystalUpdater {
         return normalized.map((url) => ({ url, isCustom: true }));
       }
     }
-    return DEFAULT_LINGJING_UPDATE_SERVER_URLS.map((url) => ({ url, isCustom: false }));
+    return DEFAULT_UPDATE_SERVER_URLS.map((url) => ({ url, isCustom: false }));
   }
 
   private updateState(patch: Partial<UpdateStatusState>): UpdateStatusState {

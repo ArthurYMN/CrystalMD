@@ -6,7 +6,7 @@ import {
   classifyServerChannel,
   compareSemver,
   computePublicKeyFingerprint,
-  DEFAULT_LINGJING_UPDATE_PUBLIC_KEY_PEM,
+  DEFAULT_UPDATE_PUBLIC_KEY_PEM,
   normalizeServerUrls,
   sanitizeUpdaterError,
   selectBestAssetForPlatform,
@@ -27,10 +27,10 @@ test('normalizeServerUrls trims slashes, filters invalid protocols, and deduplic
     '  http://192.168.1.58:8089///  ',
     'ftp://bad.example.com',
     'not-a-url',
-    'https://lingjing.example.com/',
+    'https://updates.example.com/',
     'http://192.168.1.58:8089',
   ]);
-  assert.deepEqual(res, ['http://192.168.1.58:8089', 'https://lingjing.example.com']);
+  assert.deepEqual(res, ['http://192.168.1.58:8089', 'https://updates.example.com']);
 });
 
 test('verifySignedManifest verifies Ed25519 signature and rejects tampered payloads or wrong keys', () => {
@@ -66,8 +66,8 @@ test('verifySignedManifest verifies Ed25519 signature and rejects tampered paylo
   });
   assert.throws(() => verifySignedManifest(manifestJson, sig, otherPair.publicKey), /签名校验失败/);
 
-  // Verify embedded Lingjing production key parses cleanly and matches expected fingerprint
-  assert.equal(computePublicKeyFingerprint(DEFAULT_LINGJING_UPDATE_PUBLIC_KEY_PEM), 'cbae1f8476c0406c');
+  // Verify embedded production key parses cleanly and matches expected fingerprint
+  assert.equal(computePublicKeyFingerprint(DEFAULT_UPDATE_PUBLIC_KEY_PEM), 'cbae1f8476c0406c');
 });
 
 test('selectBestAssetForPlatform prefers zip on macOS, exe on Windows, and appimage on Linux', () => {

@@ -89,10 +89,10 @@ test('StateStore removes individual and clears recent workspaces and files', asy
     assert.equal(initial.customUpdateServerUrl, '');
 
     const updatedServer = await store.update({
-      customUpdateServerUrl: 'https://lingjing.example.com/',
+      customUpdateServerUrl: 'https://updates.example.com/',
       autoCheckUpdates: false,
     });
-    assert.equal(updatedServer.customUpdateServerUrl, 'https://lingjing.example.com');
+    assert.equal(updatedServer.customUpdateServerUrl, 'https://updates.example.com');
     assert.equal(updatedServer.autoCheckUpdates, false);
 
     const hiddenLineNumbers = await store.update({ showLineNumbers: false });

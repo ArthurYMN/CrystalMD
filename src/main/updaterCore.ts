@@ -1,12 +1,12 @@
 import crypto from 'node:crypto';
 import type { UpdateAssetInfo, UpdateManifest } from '../shared/types.js';
 
-export const DEFAULT_LINGJING_UPDATE_SERVER_URLS = [
+export const DEFAULT_UPDATE_SERVER_URLS = [
   'http://192.168.1.58:8089',
   'http://112.26.202.82:9089',
 ];
 
-export const DEFAULT_LINGJING_UPDATE_PUBLIC_KEY_PEM = [
+export const DEFAULT_UPDATE_PUBLIC_KEY_PEM = [
   '-----BEGIN PUBLIC KEY-----',
   'MCowBQYDK2VwAyEAfIZkBcbgbXfLXXXbvkYvt845U0KZeXyHj/dvSojrviM=',
   '-----END PUBLIC KEY-----',

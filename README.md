@@ -1,6 +1,6 @@
 # CrystalMD
 
-**CrystalMD** 是从「灵晶知枢 (Lingjing Nexus)」知识库编辑器模块完整抽离打造的跨平台本地 Markdown 桌面编辑器（Electron + React 19 + TypeScript + Tailwind CSS v4 + Tiptap），支持 macOS / Windows / Linux。
+**CrystalMD** 是一款简洁、高效的跨平台本地 Markdown 桌面编辑器与知识库管理工具（基于 Electron + React 19 + TypeScript + Tailwind CSS v4 + Tiptap 构建），支持 macOS / Windows / Linux。
 
 ## 核心能力
 

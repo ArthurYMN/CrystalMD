@@ -3,7 +3,7 @@
 /* Tailwind `dark:` variant follows html[data-theme='dark'] */
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
-/* Design System v5 ("Quiet Tech" from 灵晶知枢): true-neutral greys, system type, soft flat shadows */
+/* CrystalMD Design System ("Quiet Tech"): true-neutral greys, system type, soft flat shadows */
 @theme {
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
     'HarmonyOS Sans SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;

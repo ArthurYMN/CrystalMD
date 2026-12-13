@@ -2,7 +2,7 @@
   "name": "crystal-md",
   "version": "1.0.4",
   "private": true,
-  "description": "CrystalMD - 跨平台本地 Markdown 编辑器与知识库管理工具（源自灵晶知枢）",
+  "description": "CrystalMD - 跨平台本地 Markdown 编辑器与知识库管理工具",
   "type": "module",
   "main": "./out/main/index.js",
   "author": "Arthur",
