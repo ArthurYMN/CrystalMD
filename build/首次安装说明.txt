@@ -1,0 +1,13 @@
+CrystalMD 首次安装说明
+====================
+
+1. 将本镜像中的 CrystalMD.app 拖入「应用程序（Applications）」文件夹。
+
+2. 若您是通过微信、钉钉或浏览器接收的安装包，macOS 会为未购买 Apple 开发者公证证书的应用添加下载隔离标记，首次打开时可能提示「“CrystalMD”已损坏，无法打开」。
+
+   只需打开「终端（Terminal）」，复制粘贴以下一行命令并按回车，即可解除隔离并正常双击使用：
+
+   xattr -cr /Applications/CrystalMD.app
+
+3. 设为 .md 文件默认打开工具：
+   在访达（Finder）中右键任意 .md 文件 -> 显示简介 -> 打开方式选择 CrystalMD -> 点击「全部更改...」。

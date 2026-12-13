@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="tileBg" x1="120" y1="88" x2="904" y2="936" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E2028"/>
+      <stop offset="55%" stop-color="#121318"/>
+      <stop offset="100%" stop-color="#090A0E"/>
+    </linearGradient>
+    <linearGradient id="tileRim" x1="512" y1="82" x2="512" y2="942" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="45%" stop-color="#A5B4FC" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.06"/>
+    </linearGradient>
+    <radialGradient id="indigoGlow" cx="50%" cy="44%" r="44%">
+      <stop offset="0%" stop-color="#818CF8" stop-opacity="0.32"/>
+      <stop offset="55%" stop-color="#6366F1" stop-opacity="0.1"/>
+      <stop offset="100%" stop-color="#6366F1" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="prismCrown" x1="256" y1="196" x2="768" y2="496" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F4F4F5"/>
+      <stop offset="52%" stop-color="#C4C7D4"/>
+      <stop offset="100%" stop-color="#818CF8" stop-opacity="0.82"/>
+    </linearGradient>
+    <linearGradient id="prismLeft" x1="210" y1="340" x2="512" y2="830" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#52525B"/>
+      <stop offset="100%" stop-color="#27272A"/>
+    </linearGradient>
+    <linearGradient id="prismRight" x1="814" y1="340" x2="512" y2="830" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3F3F46"/>
+      <stop offset="100%" stop-color="#18181B"/>
+    </linearGradient>
+    <linearGradient id="prismStroke" x1="512" y1="184" x2="512" y2="840" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FAFAFA" stop-opacity="0.96"/>
+      <stop offset="50%" stop-color="#A5B4FC" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#71717A" stop-opacity="0.72"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Apple macOS-proportioned obsidian squircle on true transparent canvas -->
+  <rect x="82" y="82" width="860" height="860" rx="196" fill="url(#tileBg)" stroke="url(#tileRim)" stroke-width="8"/>
+
+  <!-- Subtle cold indigo ambient refraction -->
+  <circle cx="512" cy="488" r="340" fill="url(#indigoGlow)"/>
+  <circle cx="512" cy="512" r="316" stroke="#A5B4FC" stroke-opacity="0.1" stroke-width="2" stroke-dasharray="6 10"/>
+
+  <!-- Faceted crystal prism -->
+  <path d="M512 184 L748 320 L808 542 L660 768 L512 840 L364 768 L216 542 L276 320 Z" fill="url(#prismRight)"/>
+  <path d="M512 184 L276 320 L216 542 L364 768 L512 840 L512 490 Z" fill="url(#prismLeft)"/>
+  <path d="M512 184 L748 320 L662 478 L512 394 L362 478 L276 320 Z" fill="url(#prismCrown)" fill-opacity="0.9"/>
+
+  <!-- Rim & internal prism geometry -->
+  <path d="M512 184 L748 320 L808 542 L660 768 L512 840 L364 768 L216 542 L276 320 Z" stroke="url(#prismStroke)" stroke-width="14" stroke-linejoin="round"/>
+  <path d="M512 184 V394 M512 560 V840 M276 320 L362 406 M748 320 L662 406" stroke="#F4F4F5" stroke-opacity="0.34" stroke-width="10" stroke-linecap="round"/>
+
+  <!-- Architectural M refraction core -->
+  <path d="M338 640 V414 L512 552 L686 414 V640" stroke="#FAFAFA" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Luminous center apex diamond -->
+  <path d="M512 440 L554 482 L512 524 L470 482 Z" fill="#EEF2FF" stroke="#818CF8" stroke-width="9"/>
+</svg>

@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="cm-outer-top" x1="12" y1="6" x2="52" y2="34" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E4E4E7"/>
+      <stop offset="55%" stop-color="#A1A1AA"/>
+      <stop offset="100%" stop-color="#6366F1" stop-opacity="0.72"/>
+    </linearGradient>
+    <linearGradient id="cm-facet-left" x1="10" y1="20" x2="32" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3F3F46"/>
+      <stop offset="100%" stop-color="#18181B"/>
+    </linearGradient>
+    <linearGradient id="cm-facet-right" x1="54" y1="20" x2="32" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#27272A"/>
+      <stop offset="100%" stop-color="#09090B"/>
+    </linearGradient>
+    <linearGradient id="cm-rim" x1="32" y1="6" x2="32" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F4F4F5" stop-opacity="0.95"/>
+      <stop offset="55%" stop-color="#A5B4FC" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#52525B" stop-opacity="0.7"/>
+    </linearGradient>
+    <radialGradient id="cm-core" cx="50%" cy="46%" r="48%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="45%" stop-color="#C7D2FE"/>
+      <stop offset="100%" stop-color="#6366F1" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Octagonal faceted crystal silhouette -->
+  <path d="M32 6 L51 17 L56 35 L44 53 L32 58 L20 53 L8 35 L13 17 Z" fill="url(#cm-facet-right)"/>
+  <path d="M32 6 L13 17 L8 35 L20 53 L32 58 L32 30 Z" fill="url(#cm-facet-left)"/>
+  <path d="M32 6 L51 17 L44 30 L32 23 L20 30 L13 17 Z" fill="url(#cm-outer-top)" fill-opacity="0.88"/>
+  <path d="M32 23 L44 30 L56 35 L44 53 L32 58 Z" fill="#18181B" fill-opacity="0.65"/>
+
+  <!-- Subtle refraction sheen -->
+  <circle cx="32" cy="29" r="15" fill="url(#cm-core)" fill-opacity="0.32"/>
+
+  <!-- Outer metallic rim -->
+  <path d="M32 6 L51 17 L56 35 L44 53 L32 58 L20 53 L8 35 L13 17 Z" stroke="url(#cm-rim)" stroke-width="1.6" stroke-linejoin="round"/>
+
+  <!-- Architectural M prism core -->
+  <path d="M18 42 V24 L32 35 L46 24 V42" stroke="#F4F4F5" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M32 6 V23 M32 35 V58 M13 17 L20 24 M51 17 L44 24" stroke="#E4E4E7" stroke-opacity="0.38" stroke-width="1.2" stroke-linecap="round"/>
+
+  <!-- Center apex diamond -->
+  <path d="M32 26.5 L35.5 30 L32 33.5 L28.5 30 Z" fill="#EEF2FF" stroke="#818CF8" stroke-width="0.9"/>
+</svg>
