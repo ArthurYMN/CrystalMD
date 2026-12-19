@@ -77,9 +77,22 @@ import {
   getZoomOptions,
   stepZoom,
 } from '../utils/zoom.js';
-import { formatShortcut, matchMarkdownShortcut } from '../utils/shortcuts.js';
-import { SplitUndoManager, type TextHistorySnapshot } from '../utils/undoHistory.js';
+import { formatShortcut, type MarkdownShortcutAction } from '../utils/shortcuts.js';
+import {
+  detectSourceFormatState,
+  insertBlockText,
+  setLineHeading,
+  toggleInlineWrap,
+  toggleLinePrefix,
+  type SourceLinkMatch,
+} from '../utils/markdownSource.js';
 import { FloatingTooltip } from './FloatingTooltip.js';
+import {
+  MarkdownSourceEditor,
+  type MarkdownSourceEditorHandle,
+  type SourceLineMetric,
+  type SourceSelectionInfo,
+} from './MarkdownSourceEditor.js';
 import { ResizeHandle } from './ResizeHandle.js';
 import {
   OutlineCollapseIcon,
@@ -300,17 +313,21 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
   const editorScrollRef = useRef<HTMLDivElement>(null);
   const editorContainerRef = useRef<HTMLDivElement>(null);
   const wysiwygGutterRef = useRef<HTMLDivElement>(null);
-  const splitPaneRef = useRef<HTMLDivElement>(null);
-  const splitMirrorRef = useRef<HTMLDivElement>(null);
+  const sourceEditorRef = useRef<MarkdownSourceEditorHandle>(null);
   const previewContainerRef = useRef<HTMLDivElement>(null);
-  const mdTextareaRef = useRef<HTMLTextAreaElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const exportWrapRef = useRef<HTMLDivElement>(null);
   const onAdjustZoomByWheelRef = useRef(onAdjustZoomByWheel);
   onAdjustZoomByWheelRef.current = onAdjustZoomByWheel;
 
-  const [splitLineHeights, setSplitLineHeights] = useState<number[]>([]);
-  const [activeSplitLine, setActiveSplitLine] = useState<number>(0);
+  const [splitLineMetrics, setSplitLineMetrics] = useState<SourceLineMetric[]>([]);
+  const [splitSelection, setSplitSelection] = useState<SourceSelectionInfo>({
+    start: 0,
+    end: 0,
+    lineIndex: 0,
+    col: 1,
+  });
+  const [splitHistoryState, setSplitHistoryState] = useState({ canUndo: false, canRedo: false });
   const wysiwygBlocksRef = useRef<HTMLElement[]>([]);
   const [wysiwygMarkers, setWysiwygMarkers] = useState<Array<{ line: number; top: number; height: number }>>([]);
   const [activeWysiwygLine, setActiveWysiwygLine] = useState<number | null>(null);
@@ -392,67 +409,6 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
   const latestContentRef = useRef(doc.content);
   latestContentRef.current = doc.content;
 
-  const splitUndoRef = useRef<SplitUndoManager>(new SplitUndoManager());
-  const lastSelectionRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
-  const [splitHistoryTick, setSplitHistoryTick] = useState(0);
-
-  const captureTextareaSelection = useCallback(() => {
-    const ta = mdTextareaRef.current;
-    if (!ta) return;
-    const start = ta.selectionStart ?? latestContentRef.current.length;
-    const end = ta.selectionEnd ?? latestContentRef.current.length;
-    lastSelectionRef.current = { start, end };
-    setActiveSplitLine(latestContentRef.current.slice(0, start).split('\n').length - 1);
-  }, []);
-
-  const recordSplitTypedChange = useCallback((nextContent: string, nextStart: number, nextEnd: number) => {
-    const prevSnap: TextHistorySnapshot = {
-      content: latestContentRef.current,
-      selectionStart: lastSelectionRef.current.start,
-      selectionEnd: lastSelectionRef.current.end,
-    };
-    const nextSnap: TextHistorySnapshot = {
-      content: nextContent,
-      selectionStart: nextStart,
-      selectionEnd: nextEnd,
-    };
-    splitUndoRef.current.recordChange(prevSnap, nextSnap, false);
-    setSplitHistoryTick((t) => t + 1);
-    lastSelectionRef.current = { start: nextStart, end: nextEnd };
-    setActiveSplitLine(nextContent.slice(0, nextStart).split('\n').length - 1);
-    onContentChangeRef.current(nextContent);
-  }, []);
-
-  const applySplitChange = useCallback(
-    (nextContent: string, nextStart?: number, nextEnd?: number, forceNewEntry = true) => {
-      const ta = mdTextareaRef.current;
-      const prevSnap: TextHistorySnapshot = {
-        content: latestContentRef.current,
-        selectionStart: ta?.selectionStart ?? lastSelectionRef.current.start,
-        selectionEnd: ta?.selectionEnd ?? lastSelectionRef.current.end,
-      };
-      const resolvedStart = nextStart ?? nextContent.length;
-      const resolvedEnd = nextEnd ?? resolvedStart;
-      const nextSnap: TextHistorySnapshot = {
-        content: nextContent,
-        selectionStart: resolvedStart,
-        selectionEnd: resolvedEnd,
-      };
-      splitUndoRef.current.recordChange(prevSnap, nextSnap, forceNewEntry);
-      setSplitHistoryTick((t) => t + 1);
-      lastSelectionRef.current = { start: resolvedStart, end: resolvedEnd };
-      setActiveSplitLine(nextContent.slice(0, resolvedStart).split('\n').length - 1);
-      onContentChangeRef.current(nextContent);
-      if (ta) {
-        requestAnimationFrame(() => {
-          ta.focus({ preventScroll: true });
-          ta.setSelectionRange(resolvedStart, resolvedEnd);
-        });
-      }
-    },
-    []
-  );
-
   useEffect(() => {
     setTitleInput(doc.title);
   }, [doc.tabId, doc.title]);
@@ -461,10 +417,9 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     setCollapsedOutlineKeys(new Set());
     setActiveOutlineIndex(null);
     hydratedKeyRef.current = null;
-    splitUndoRef.current.reset();
-    lastSelectionRef.current = { start: 0, end: 0 };
-    setActiveSplitLine(0);
-    setSplitHistoryTick((t) => t + 1);
+    setSplitSelection({ start: 0, end: 0, lineIndex: 0, col: 1 });
+    setSplitHistoryState({ canUndo: false, canRedo: false });
+    setSplitLineMetrics([]);
   }, [doc.tabId]);
 
   useEffect(() => {
@@ -719,27 +674,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       return;
     }
     if (mode === 'split') {
-      const ta = mdTextareaRef.current;
-      const currentSnap: TextHistorySnapshot = {
-        content: latestContentRef.current,
-        selectionStart: ta?.selectionStart ?? lastSelectionRef.current.start,
-        selectionEnd: ta?.selectionEnd ?? lastSelectionRef.current.end,
-      };
-      const restored = splitUndoRef.current.undo(currentSnap);
-      if (!restored) return;
-      setSplitHistoryTick((t) => t + 1);
-      lastSelectionRef.current = {
-        start: restored.selectionStart,
-        end: restored.selectionEnd,
-      };
-      setActiveSplitLine(restored.content.slice(0, restored.selectionStart).split('\n').length - 1);
-      onContentChangeRef.current(restored.content);
-      if (ta) {
-        requestAnimationFrame(() => {
-          ta.focus({ preventScroll: true });
-          ta.setSelectionRange(restored.selectionStart, restored.selectionEnd);
-        });
-      }
+      sourceEditorRef.current?.undo();
     }
   }, [mode, editor]);
 
@@ -749,195 +684,66 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       return;
     }
     if (mode === 'split') {
-      const ta = mdTextareaRef.current;
-      const currentSnap: TextHistorySnapshot = {
-        content: latestContentRef.current,
-        selectionStart: ta?.selectionStart ?? lastSelectionRef.current.start,
-        selectionEnd: ta?.selectionEnd ?? lastSelectionRef.current.end,
-      };
-      const restored = splitUndoRef.current.redo(currentSnap);
-      if (!restored) return;
-      setSplitHistoryTick((t) => t + 1);
-      lastSelectionRef.current = {
-        start: restored.selectionStart,
-        end: restored.selectionEnd,
-      };
-      setActiveSplitLine(restored.content.slice(0, restored.selectionStart).split('\n').length - 1);
-      onContentChangeRef.current(restored.content);
-      if (ta) {
-        requestAnimationFrame(() => {
-          ta.focus({ preventScroll: true });
-          ta.setSelectionRange(restored.selectionStart, restored.selectionEnd);
-        });
-      }
+      sourceEditorRef.current?.redo();
     }
   }, [mode, editor]);
 
   const canUndo =
     mode === 'wysiwyg'
       ? Boolean(editor?.can().undo())
-      : mode === 'split' && splitHistoryTick >= 0 && splitUndoRef.current.canUndo();
+      : mode === 'split' && splitHistoryState.canUndo;
   const canRedo =
     mode === 'wysiwyg'
       ? Boolean(editor?.can().redo())
-      : mode === 'split' && splitHistoryTick >= 0 && splitUndoRef.current.canRedo();
+      : mode === 'split' && splitHistoryState.canRedo;
 
   function insertAtTextareaCursor(text: string) {
-    const ta = mdTextareaRef.current;
-    if (!ta) {
+    const src = sourceEditorRef.current;
+    if (!src) {
       onContentChange(`${doc.content}${doc.content.endsWith('\n') || !doc.content ? '' : '\n'}${text}`);
       return;
     }
-    const start = ta.selectionStart ?? doc.content.length;
-    const end = ta.selectionEnd ?? doc.content.length;
-    const nextValue = doc.content.slice(0, start) + text + doc.content.slice(end);
+    const { start, end } = src.getSelectionOffsets();
+    const content = latestContentRef.current;
+    const nextValue = content.slice(0, start) + text + content.slice(end);
     const pos = start + text.length;
-    applySplitChange(nextValue, pos, pos, true);
+    src.replaceContent(nextValue, pos, pos);
   }
 
   function applyMarkdownFormat(opts: {
     prefix?: string;
     suffix?: string;
-    linePrefix?: string;
+    lineKind?: 'bullet' | 'ordered' | 'task' | 'quote';
     blockText?: string;
     placeholder?: string;
   }) {
-    const ta = mdTextareaRef.current;
-    if (!ta) return;
-    const start = ta.selectionStart ?? doc.content.length;
-    const end = ta.selectionEnd ?? doc.content.length;
-    const selected = doc.content.slice(start, end);
-
-    let nextValue = doc.content;
-    let nextCursorStart = start;
-    let nextCursorEnd = end;
+    const src = sourceEditorRef.current;
+    if (!src) return;
+    const content = latestContentRef.current;
+    const { start, end } = src.getSelectionOffsets();
 
     if (opts.blockText) {
-      const prefixNewline = start > 0 && doc.content[start - 1] !== '\n' ? '\n' : '';
-      const insertion = `${prefixNewline}${opts.blockText}\n`;
-      nextValue = doc.content.slice(0, start) + insertion + doc.content.slice(end);
-      nextCursorStart = nextCursorEnd = start + insertion.length;
-    } else if (opts.linePrefix) {
-      const lineStart = doc.content.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
-      const lineEndIdx = doc.content.indexOf('\n', end);
-      const lineEnd = lineEndIdx === -1 ? doc.content.length : lineEndIdx;
-      const block = doc.content.slice(lineStart, lineEnd);
-      const updatedBlock = block
-        .split('\n')
-        .map((ln) => `${opts.linePrefix}${ln.replace(/^#{1,6}\s+/, '')}`)
-        .join('\n');
-      nextValue = doc.content.slice(0, lineStart) + updatedBlock + doc.content.slice(lineEnd);
-      nextCursorStart = lineStart;
-      nextCursorEnd = lineStart + updatedBlock.length;
-    } else {
-      const prefix = opts.prefix ?? '';
-      const suffix = opts.suffix ?? '';
-      const inner = selected || opts.placeholder || '文本';
-      nextValue = doc.content.slice(0, start) + prefix + inner + suffix + doc.content.slice(end);
-      nextCursorStart = start + prefix.length;
-      nextCursorEnd = nextCursorStart + inner.length;
+      const edit = insertBlockText(content, start, end, opts.blockText);
+      src.replaceContent(edit.content, edit.start, edit.end);
+      return;
     }
-
-    applySplitChange(nextValue, nextCursorStart, nextCursorEnd, true);
+    if (opts.lineKind) {
+      const edit = toggleLinePrefix(content, start, end, opts.lineKind);
+      src.replaceContent(edit.content, edit.start, edit.end);
+      return;
+    }
+    const edit = toggleInlineWrap(
+      content,
+      start,
+      end,
+      opts.prefix ?? '',
+      opts.suffix ?? '',
+      opts.placeholder ?? '文本'
+    );
+    src.replaceContent(edit.content, edit.start, edit.end);
   }
 
-  function handleSplitTextareaKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
-    // Handle Undo / Redo shortcuts in Split Markdown source mode
-    const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-    if (mod && !e.altKey && e.key.toLowerCase() === 'z') {
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.shiftKey) handleRedo();
-      else handleUndo();
-      return;
-    }
-    if (!isMac && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'y') {
-      e.preventDefault();
-      e.stopPropagation();
-      handleRedo();
-      return;
-    }
-
-    // Handle Tab / Shift+Tab 2-space indentation in Markdown source
-    if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey) {
-      e.preventDefault();
-      const ta = e.currentTarget;
-      const start = ta.selectionStart ?? 0;
-      const end = ta.selectionEnd ?? 0;
-      if (e.shiftKey) {
-        const lineStart = doc.content.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
-        const lineText = doc.content.slice(lineStart, end);
-        if (lineText.startsWith('  ')) {
-          const next = doc.content.slice(0, lineStart) + doc.content.slice(lineStart + 2);
-          applySplitChange(next, Math.max(lineStart, start - 2), Math.max(lineStart, end - 2), true);
-        }
-      } else {
-        const next = doc.content.slice(0, start) + '  ' + doc.content.slice(end);
-        applySplitChange(next, start + 2, start + 2, true);
-      }
-      return;
-    }
-
-    // Auto-continue list items on Enter
-    if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
-      const ta = e.currentTarget;
-      const pos = ta.selectionStart ?? 0;
-      if (pos === ta.selectionEnd) {
-        const lineStart = doc.content.lastIndexOf('\n', Math.max(0, pos - 1)) + 1;
-        const line = doc.content.slice(lineStart, pos);
-        const taskMatch = /^(\s*)- \[(?: |x|X)\]\s(.*)$/.exec(line);
-        const ulMatch = /^(\s*)([-*])\s(.*)$/.exec(line);
-        const olMatch = /^(\s*)(\d+)\.\s(.*)$/.exec(line);
-        const quoteMatch = /^(\s*>\s?)(.*)$/.exec(line);
-
-        if (taskMatch) {
-          e.preventDefault();
-          if (!taskMatch[2].trim()) {
-            const next = doc.content.slice(0, lineStart) + doc.content.slice(pos);
-            applySplitChange(next, lineStart, lineStart, true);
-          } else {
-            insertAtTextareaCursor(`\n${taskMatch[1]}- [ ] `);
-          }
-          return;
-        }
-        if (ulMatch) {
-          e.preventDefault();
-          if (!ulMatch[3].trim()) {
-            const next = doc.content.slice(0, lineStart) + doc.content.slice(pos);
-            applySplitChange(next, lineStart, lineStart, true);
-          } else {
-            insertAtTextareaCursor(`\n${ulMatch[1]}${ulMatch[2]} `);
-          }
-          return;
-        }
-        if (olMatch) {
-          e.preventDefault();
-          if (!olMatch[3].trim()) {
-            const next = doc.content.slice(0, lineStart) + doc.content.slice(pos);
-            applySplitChange(next, lineStart, lineStart, true);
-          } else {
-            insertAtTextareaCursor(`\n${olMatch[1]}${Number(olMatch[2]) + 1}. `);
-          }
-          return;
-        }
-        if (quoteMatch) {
-          e.preventDefault();
-          if (!quoteMatch[2].trim()) {
-            const next = doc.content.slice(0, lineStart) + doc.content.slice(pos);
-            applySplitChange(next, lineStart, lineStart, true);
-          } else {
-            insertAtTextareaCursor(`\n${quoteMatch[1]}`);
-          }
-          return;
-        }
-      }
-    }
-
-    const action = matchMarkdownShortcut(e);
-    if (!action) return;
-    e.preventDefault();
-    e.stopPropagation();
-
+  function handleSourceShortcutAction(action: MarkdownShortcutAction) {
     switch (action.type) {
       case 'bold':
         applyMarkdownFormat({ prefix: '**', suffix: '**', placeholder: '加粗文本' });
@@ -955,16 +761,16 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         applyMarkdownFormat({ prefix: '`', suffix: '`', placeholder: 'code' });
         break;
       case 'bulletList':
-        applyMarkdownFormat({ linePrefix: '- ' });
+        applyMarkdownFormat({ lineKind: 'bullet' });
         break;
       case 'orderedList':
-        applyMarkdownFormat({ linePrefix: '1. ' });
+        applyMarkdownFormat({ lineKind: 'ordered' });
         break;
       case 'taskList':
-        applyMarkdownFormat({ linePrefix: '- [ ] ' });
+        applyMarkdownFormat({ lineKind: 'task' });
         break;
       case 'blockquote':
-        applyMarkdownFormat({ linePrefix: '> ' });
+        applyMarkdownFormat({ lineKind: 'quote' });
         break;
       case 'codeBlock':
         applyMarkdownFormat({ prefix: '```\n', suffix: '\n```', placeholder: '// 代码内容' });
@@ -981,8 +787,16 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         imageInputRef.current?.click();
         break;
       case 'heading':
-        handleHeadingSelect(action.level === 0 ? 'p' : `h${action.level}`);
+        handleHeadingSelect(action.level === 0 ? 'p' : `h${action.level}`, true);
         break;
+    }
+  }
+
+  function handleSourceOpenLink(link: SourceLinkMatch) {
+    if (link.kind === 'url') {
+      void window.crystalAPI.openExternal(link.target);
+    } else {
+      onSelectWikiLink(link.target);
     }
   }
 
@@ -1072,25 +886,10 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       scrollPreviewContainerToHeading(previewContainerRef.current, item.index);
       return;
     }
-    const ta = mdTextareaRef.current;
-    if (ta && item.lineIndex !== undefined && item.charOffset !== undefined) {
-      ta.focus({ preventScroll: true });
-      ta.setSelectionRange(item.charOffset, item.charOffset);
-      if (previewCollapsed) {
-        const totalLines = Math.max(1, doc.content.split('\n').length);
-        const ratio = item.lineIndex / totalLines;
-        const scrollParent = ta.closest('[data-editor-scroll="true"]') as HTMLElement | null;
-        if (scrollParent) {
-          const parentRect = scrollParent.getBoundingClientRect();
-          const taRect = ta.getBoundingClientRect();
-          const targetTop =
-            scrollParent.scrollTop +
-            (taRect.top - parentRect.top) +
-            ratio * ta.offsetHeight -
-            scrollParent.clientHeight * 0.35;
-          scrollParent.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
-        }
-      }
+    const src = sourceEditorRef.current;
+    if (src && item.lineIndex !== undefined && item.charOffset !== undefined) {
+      src.setSelectionOffsets(item.charOffset, item.charOffset, false);
+      src.scrollToLine(item.lineIndex, true);
     }
     if (!previewCollapsed) {
       scrollPreviewContainerToHeading(previewContainerRef.current, item.index);
@@ -1100,55 +899,6 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
   const splitLines = useMemo(() => doc.content.split('\n'), [doc.content]);
   const splitDigitCount = Math.max(2, String(splitLines.length).length);
   const wysiwygDigitCount = Math.max(2, String(Math.max(1, wysiwygMarkers.length)).length);
-
-  const syncAndMeasureSplitLines = useCallback(() => {
-    const mirror = splitMirrorRef.current;
-    if (!mirror) return;
-    const lines = latestContentRef.current.split('\n');
-    while (mirror.childElementCount > lines.length) {
-      mirror.lastElementChild?.remove();
-    }
-    for (let i = 0; i < lines.length; i++) {
-      let row = mirror.children[i] as HTMLDivElement | undefined;
-      if (!row) {
-        row = document.createElement('div');
-        row.className = 'lj-md-mirror-line';
-        mirror.appendChild(row);
-      }
-      const expected = lines[i] === '' ? '\u200b' : lines[i];
-      if (row.textContent !== expected) {
-        row.textContent = expected;
-      }
-    }
-    const nextHeights: number[] = new Array(lines.length);
-    for (let i = 0; i < lines.length; i++) {
-      const row = mirror.children[i] as HTMLElement;
-      nextHeights[i] = row.getBoundingClientRect().height;
-    }
-    setSplitLineHeights((prev) => {
-      if (
-        prev.length === nextHeights.length &&
-        prev.every((h, idx) => Math.abs(h - nextHeights[idx]) <= 0.05)
-      ) {
-        return prev;
-      }
-      return nextHeights;
-    });
-  }, []);
-
-  useLayoutEffect(() => {
-    if (!showLineNumbers || mode !== 'split') return;
-    syncAndMeasureSplitLines();
-  }, [showLineNumbers, mode, doc.content, editorZoom, previewCollapsed, syncAndMeasureSplitLines]);
-
-  useEffect(() => {
-    if (!showLineNumbers || mode !== 'split') return;
-    const pane = splitPaneRef.current;
-    if (!pane || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => syncAndMeasureSplitLines());
-    ro.observe(pane);
-    return () => ro.disconnect();
-  }, [showLineNumbers, mode, previewCollapsed, syncAndMeasureSplitLines]);
 
   const syncWysiwygGutter = useCallback(() => {
     if (!showLineNumbers || mode !== 'wysiwyg') return;
@@ -1223,17 +973,14 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
   }, [showLineNumbers, mode, editor, syncWysiwygGutter]);
 
   function handleSplitGutterClick(lineIdx: number) {
-    const ta = mdTextareaRef.current;
-    if (!ta) return;
-    const lines = doc.content.split('\n');
+    const src = sourceEditorRef.current;
+    if (!src) return;
+    const lines = latestContentRef.current.split('\n');
     let offset = 0;
     for (let i = 0; i < Math.min(lineIdx, lines.length); i++) {
       offset += lines[i].length + 1;
     }
-    ta.focus({ preventScroll: true });
-    ta.setSelectionRange(offset, offset);
-    lastSelectionRef.current = { start: offset, end: offset };
-    setActiveSplitLine(lineIdx);
+    src.setSelectionOffsets(offset, offset, false);
   }
 
   function handleWysiwygGutterClick(lineNum: number) {
@@ -1254,31 +1001,16 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     (lineNumber: number) => {
       const targetLine = Math.max(1, Math.floor(lineNumber));
       if (mode === 'split') {
-        const ta = mdTextareaRef.current;
+        const src = sourceEditorRef.current;
         const lines = latestContentRef.current.split('\n');
         const idx = Math.max(0, Math.min(lines.length - 1, targetLine - 1));
         let offset = 0;
         for (let i = 0; i < idx; i++) {
           offset += lines[i].length + 1;
         }
-        if (ta) {
-          ta.focus({ preventScroll: true });
-          ta.setSelectionRange(offset, offset);
-          lastSelectionRef.current = { start: offset, end: offset };
-          setActiveSplitLine(idx);
-          const scrollEl = editorScrollRef.current;
-          if (scrollEl) {
-            const scrollRect = scrollEl.getBoundingClientRect();
-            const taRect = ta.getBoundingClientRect();
-            let offsetY = 0;
-            if (splitLineHeights.length > idx) {
-              for (let i = 0; i < idx; i++) offsetY += splitLineHeights[i] || 0;
-            } else {
-              offsetY = (idx / Math.max(1, lines.length)) * ta.offsetHeight;
-            }
-            const targetTop = scrollEl.scrollTop + (taRect.top - scrollRect.top) + offsetY - scrollEl.clientHeight * 0.3;
-            scrollEl.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
-          }
+        if (src) {
+          src.setSelectionOffsets(offset, offset, false);
+          src.scrollToLine(idx, true);
         }
         return;
       }
@@ -1318,7 +1050,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         scrollEl.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
       }
     },
-    [mode, editor, splitLineHeights]
+    [mode, editor]
   );
 
   const jumpToHeadingIndex = useCallback(
@@ -1340,37 +1072,33 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     [handleUndo, handleRedo, jumpToLine, jumpToHeadingIndex]
   );
 
+  const splitFormatState = useMemo(
+    () =>
+      mode === 'split'
+        ? detectSourceFormatState(doc.content, splitSelection.start, splitSelection.end)
+        : null,
+    [mode, doc.content, splitSelection.start, splitSelection.end]
+  );
+
   const currentHeadingValue = useMemo(() => {
+    if (mode === 'split') {
+      return splitFormatState?.heading ?? 'p';
+    }
     if (mode !== 'wysiwyg' || !editor) return 'p';
     for (const lvl of [1, 2, 3, 4, 5, 6] as const) {
       if (editor.isActive('heading', { level: lvl })) return `h${lvl}`;
     }
     return 'p';
-  }, [mode, editor, editor?.state.selection]);
+  }, [mode, editor, editor?.state.selection, splitFormatState]);
 
-  function handleHeadingSelect(val: string) {
+  function handleHeadingSelect(val: string, toggleIfSame = false) {
     if (mode === 'split') {
-      if (val === 'p') {
-        const ta = mdTextareaRef.current;
-        if (!ta) return;
-        const start = ta.selectionStart ?? 0;
-        const lineStart = doc.content.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
-        const lineEndIdx = doc.content.indexOf('\n', start);
-        const lineEnd = lineEndIdx === -1 ? doc.content.length : lineEndIdx;
-        const rawLine = doc.content.slice(lineStart, lineEnd);
-        const stripped = rawLine.replace(/^#{1,6}\s+/, '');
-        const removed = rawLine.length - stripped.length;
-        const nextPos = Math.max(lineStart, start - removed);
-        applySplitChange(
-          doc.content.slice(0, lineStart) + stripped + doc.content.slice(lineEnd),
-          nextPos,
-          nextPos,
-          true
-        );
-        return;
-      }
-      const lvl = Number(val.replace('h', '')) || 1;
-      applyMarkdownFormat({ linePrefix: `${'#'.repeat(lvl)} ` });
+      const src = sourceEditorRef.current;
+      if (!src) return;
+      const { start, end } = src.getSelectionOffsets();
+      const lvl = val === 'p' ? 0 : (Number(val.replace('h', '')) as 1 | 2 | 3 | 4 | 5 | 6) || 1;
+      const edit = setLineHeading(latestContentRef.current, start, end, lvl, toggleIfSame);
+      src.replaceContent(edit.content, edit.start, edit.end);
       return;
     }
     if (mode === 'wysiwyg' && editor) {
@@ -1664,6 +1392,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
+                {mode === 'split' && (
+                  <span className="text-[11px] text-gray-400 tabular-nums">
+                    行 {splitSelection.lineIndex + 1}, 列 {splitSelection.col}
+                  </span>
+                )}
                 <span className="text-[11px] text-gray-400 tabular-nums">
                   {stats.words} 词 · {stats.chars} 字
                 </span>
@@ -1858,7 +1591,9 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
             {mode !== 'preview' && (
               <div
                 data-wiki-format-toolbar="true"
-                className="sticky top-0 z-20 flex flex-wrap items-center gap-1 rounded-lg border border-gray-200 bg-gray-50 px-2 py-1.5 text-xs shadow-sm"
+                className={`lj-editor-sticky-toolbar ${
+                  isFullscreen ? 'lj-editor-sticky-toolbar-fullscreen' : ''
+                } flex flex-wrap items-center gap-1 rounded-lg border border-gray-200 bg-gray-50 px-2 py-1.5 text-xs shadow-sm`}
               >
                 <FloatingTooltip label="撤销" shortcut={formatShortcut(isMac, 'Mod+Z')} placement="top">
                   <button
@@ -1911,7 +1646,10 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                     label: '加粗 (**文本**)',
                     shortcut: formatShortcut(isMac, 'Mod+B'),
                     icon: <Bold className="h-3.5 w-3.5" />,
-                    active: mode === 'wysiwyg' && Boolean(editor?.isActive('bold')),
+                    active:
+                      mode === 'wysiwyg'
+                        ? Boolean(editor?.isActive('bold'))
+                        : Boolean(splitFormatState?.bold),
                     onClick: () =>
                       mode === 'wysiwyg'
                         ? editor?.chain().focus().toggleBold().run()
@@ -1921,7 +1659,10 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                     label: '斜体 (*文本*)',
                     shortcut: formatShortcut(isMac, 'Mod+I'),
                     icon: <Italic className="h-3.5 w-3.5" />,
-                    active: mode === 'wysiwyg' && Boolean(editor?.isActive('italic')),
+                    active:
+                      mode === 'wysiwyg'
+                        ? Boolean(editor?.isActive('italic'))
+                        : Boolean(splitFormatState?.italic),
                     onClick: () =>
                       mode === 'wysiwyg'
                         ? editor?.chain().focus().toggleItalic().run()
@@ -1931,7 +1672,10 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                     label: '删除线 (~~文本~~)',
                     shortcut: formatShortcut(isMac, 'Mod+Shift+X'),
                     icon: <Strikethrough className="h-3.5 w-3.5" />,
-                    active: mode === 'wysiwyg' && Boolean(editor?.isActive('strike')),
+                    active:
+                      mode === 'wysiwyg'
+                        ? Boolean(editor?.isActive('strike'))
+                        : Boolean(splitFormatState?.strike),
                     onClick: () =>
                       mode === 'wysiwyg'
                         ? editor?.chain().focus().toggleStrike().run()
@@ -1941,7 +1685,10 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                     label: '高亮显示 (==文本==)',
                     shortcut: formatShortcut(isMac, 'Mod+Shift+H'),
                     icon: <Highlighter className="h-3.5 w-3.5" />,
-                    active: mode === 'wysiwyg' && Boolean(editor?.isActive('highlight')),
+                    active:
+                      mode === 'wysiwyg'
+                        ? Boolean(editor?.isActive('highlight'))
+                        : Boolean(splitFormatState?.highlight),
                     onClick: () =>
                       mode === 'wysiwyg'
                         ? editor?.chain().focus().toggleHighlight().run()
@@ -1951,7 +1698,10 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                     label: '行内代码 (`code`)',
                     shortcut: formatShortcut(isMac, 'Mod+E'),
                     icon: <Code className="h-3.5 w-3.5" />,
-                    active: mode === 'wysiwyg' && Boolean(editor?.isActive('code')),
+                    active:
+                      mode === 'wysiwyg'
+                        ? Boolean(editor?.isActive('code'))
+                        : Boolean(splitFormatState?.code),
                     onClick: () =>
                       mode === 'wysiwyg'
                         ? editor?.chain().focus().toggleCode().run()
@@ -1980,47 +1730,62 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                     label: '无序列表 (- )',
                     shortcut: formatShortcut(isMac, 'Mod+Shift+8'),
                     icon: <List className="h-3.5 w-3.5" />,
-                    active: mode === 'wysiwyg' && Boolean(editor?.isActive('bulletList')),
+                    active:
+                      mode === 'wysiwyg'
+                        ? Boolean(editor?.isActive('bulletList'))
+                        : Boolean(splitFormatState?.bulletList),
                     onClick: () =>
                       mode === 'wysiwyg'
                         ? editor?.chain().focus().toggleBulletList().run()
-                        : applyMarkdownFormat({ linePrefix: '- ' }),
+                        : applyMarkdownFormat({ lineKind: 'bullet' }),
                   },
                   {
                     label: '有序列表 (1. )',
                     shortcut: formatShortcut(isMac, 'Mod+Shift+7'),
                     icon: <ListOrdered className="h-3.5 w-3.5" />,
-                    active: mode === 'wysiwyg' && Boolean(editor?.isActive('orderedList')),
+                    active:
+                      mode === 'wysiwyg'
+                        ? Boolean(editor?.isActive('orderedList'))
+                        : Boolean(splitFormatState?.orderedList),
                     onClick: () =>
                       mode === 'wysiwyg'
                         ? editor?.chain().focus().toggleOrderedList().run()
-                        : applyMarkdownFormat({ linePrefix: '1. ' }),
+                        : applyMarkdownFormat({ lineKind: 'ordered' }),
                   },
                   {
                     label: '待办列表 (- [ ] )',
                     shortcut: formatShortcut(isMac, 'Mod+Shift+9'),
                     icon: <ListTodo className="h-3.5 w-3.5" />,
-                    active: mode === 'wysiwyg' && Boolean(editor?.isActive('taskList')),
+                    active:
+                      mode === 'wysiwyg'
+                        ? Boolean(editor?.isActive('taskList'))
+                        : Boolean(splitFormatState?.taskList),
                     onClick: () =>
                       mode === 'wysiwyg'
                         ? editor?.chain().focus().toggleTaskList().run()
-                        : applyMarkdownFormat({ linePrefix: '- [ ] ' }),
+                        : applyMarkdownFormat({ lineKind: 'task' }),
                   },
                   {
                     label: '引用块 (> )',
                     shortcut: formatShortcut(isMac, 'Mod+Shift+B'),
                     icon: <Quote className="h-3.5 w-3.5" />,
-                    active: mode === 'wysiwyg' && Boolean(editor?.isActive('blockquote')),
+                    active:
+                      mode === 'wysiwyg'
+                        ? Boolean(editor?.isActive('blockquote'))
+                        : Boolean(splitFormatState?.blockquote),
                     onClick: () =>
                       mode === 'wysiwyg'
                         ? editor?.chain().focus().toggleBlockquote().run()
-                        : applyMarkdownFormat({ linePrefix: '> ' }),
+                        : applyMarkdownFormat({ lineKind: 'quote' }),
                   },
                   {
                     label: '代码块 (```)',
                     shortcut: formatShortcut(isMac, 'Mod+Alt+C'),
                     icon: <FileCode2 className="h-3.5 w-3.5" />,
-                    active: mode === 'wysiwyg' && Boolean(editor?.isActive('codeBlock')),
+                    active:
+                      mode === 'wysiwyg'
+                        ? Boolean(editor?.isActive('codeBlock'))
+                        : Boolean(splitFormatState?.codeBlock),
                     onClick: () =>
                       mode === 'wysiwyg'
                         ? editor?.chain().focus().toggleCodeBlock().run()
@@ -2156,7 +1921,9 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
             {mode === 'preview' && (
               <div
                 data-wiki-format-toolbar="true"
-                className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-[11px] text-gray-500 shadow-sm"
+                className={`lj-editor-sticky-toolbar ${
+                  isFullscreen ? 'lj-editor-sticky-toolbar-fullscreen' : ''
+                } flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-[11px] text-gray-500 shadow-sm`}
               >
                 <span>只读预览模式 · 支持点击 [[双链]] 与本地相对链接直接跳转</span>
                 {zoomControls}
@@ -2226,88 +1993,67 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
 
               {mode === 'split' && (
                 <div className={`grid grid-cols-1 items-start gap-3 ${previewCollapsed ? '' : 'md:grid-cols-2'}`}>
-                  <div className="lj-split-editor-shell">
+                  <div className="lj-split-editor-shell relative">
                     {showLineNumbers && (
                       <div
                         aria-hidden="true"
                         style={{
                           minWidth: `${splitDigitCount * 0.65 + 1.15}rem`,
                           fontSize: 'calc(0.72rem * var(--crystal-zoom, 1))',
-                          lineHeight: 'calc(0.78rem * 1.625 * var(--crystal-zoom, 1))',
-                          paddingTop: '0.75rem',
-                          paddingBottom: '0.75rem',
                         }}
-                        className="lj-editor-gutter"
+                        className="lj-editor-gutter relative"
                       >
-                        {splitLines.map((_, idx) => (
-                          <button
-                            key={idx}
-                            type="button"
-                            tabIndex={-1}
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => handleSplitGutterClick(idx)}
-                            style={{
-                              height: splitLineHeights[idx] ? `${splitLineHeights[idx]}px` : '1.625em',
-                            }}
-                            className={`lj-editor-gutter-btn ${
-                              activeSplitLine === idx ? 'lj-editor-gutter-active' : ''
-                            }`}
-                          >
-                            {idx + 1}
-                          </button>
-                        ))}
+                        {splitLines.map((_, idx) => {
+                          const metric = splitLineMetrics[idx];
+                          const isActive = splitSelection.lineIndex === idx;
+                          return (
+                            <button
+                              key={idx}
+                              type="button"
+                              tabIndex={-1}
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => handleSplitGutterClick(idx)}
+                              style={
+                                metric
+                                  ? {
+                                      position: 'absolute',
+                                      left: 0,
+                                      right: 0,
+                                      top: `${metric.top}px`,
+                                      height: `${metric.height}px`,
+                                      paddingTop: `${Math.max(0, metric.labelOffsetTop)}px`,
+                                      lineHeight: 0,
+                                    }
+                                  : {
+                                      display: 'none',
+                                    }
+                              }
+                              className={`lj-editor-gutter-btn ${
+                                isActive ? 'lj-editor-gutter-active' : ''
+                              }`}
+                            >
+                              {idx + 1}
+                            </button>
+                          );
+                        })}
                       </div>
                     )}
-                    <div ref={splitPaneRef} className="lj-md-split-pane">
-                      {showLineNumbers && (
-                        <div ref={splitMirrorRef} aria-hidden="true" className="lj-md-mirror" />
-                      )}
-                      <div
-                        data-replicated-value={doc.content}
-                        className={`lj-md-grow-wrap ${
-                          isFullscreen ? 'lj-md-grow-wrap-fullscreen' : ''
-                        }`}
-                      >
-                        <textarea
-                          ref={mdTextareaRef}
-                          value={doc.content}
-                          onChange={(e) =>
-                            recordSplitTypedChange(
-                              e.target.value,
-                              e.target.selectionStart ?? e.target.value.length,
-                              e.target.selectionEnd ?? e.target.value.length
-                            )
-                          }
-                          onFocus={captureTextareaSelection}
-                          onSelect={captureTextareaSelection}
-                          onKeyDown={handleSplitTextareaKeyDown}
-                          onPaste={(e) => {
-                            const items = e.clipboardData?.items;
-                            if (!items) return;
-                            for (const item of items) {
-                              if (item.type.startsWith('image/')) {
-                                const file = item.getAsFile();
-                                if (file) {
-                                  e.preventDefault();
-                                  void saveAndInsertLocalImage(file);
-                                  break;
-                                }
-                              }
-                            }
-                          }}
-                          onDrop={(e) => {
-                            const files = e.dataTransfer?.files;
-                            if (!files) return;
-                            const img = Array.from(files).find((f) => f.type.startsWith('image/'));
-                            if (img) {
-                              e.preventDefault();
-                              void saveAndInsertLocalImage(img);
-                            }
-                          }}
-                          placeholder="在此输入 Markdown 源码..."
-                          className="lj-md-textarea text-gray-800 focus:outline-none"
-                        />
-                      </div>
+                    <div className="lj-md-split-pane">
+                      <MarkdownSourceEditor
+                        ref={sourceEditorRef}
+                        tabId={doc.tabId}
+                        value={doc.content}
+                        isMac={isMac}
+                        isFullscreen={isFullscreen}
+                        editorZoom={editorZoom}
+                        onChange={(nextMd) => onContentChangeRef.current(nextMd)}
+                        onSelectionChange={setSplitSelection}
+                        onHistoryChange={setSplitHistoryState}
+                        onLineMetricsChange={setSplitLineMetrics}
+                        onShortcutAction={handleSourceShortcutAction}
+                        onPasteImage={(file) => void saveAndInsertLocalImage(file)}
+                        onOpenLink={handleSourceOpenLink}
+                      />
                     </div>
                   </div>
                   {!previewCollapsed && (

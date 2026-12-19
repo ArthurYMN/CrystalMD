@@ -30,7 +30,7 @@ npm run build
 npm run dist:mac
 
 # 打包 Windows (NSIS) / Linux (AppImage)
-npm run dist -- --win
+npm run dist:win
 npm run dist -- --linux
 ```
 

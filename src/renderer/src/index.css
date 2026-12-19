@@ -126,6 +126,15 @@ dialog[open]::backdrop {
 .markdown-preview {
   font-size: calc(0.9375rem * var(--crystal-zoom, 1));
   line-height: 1.75;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-wrap: break-word;
+}
+
+.markdown-preview pre,
+.ProseMirror pre {
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .ProseMirror h1,
@@ -390,6 +399,44 @@ dialog[open]::backdrop {
   --lj-accent-hover: #1d4ed8;
   --lj-accent-soft: rgba(37, 99, 235, 0.08);
   --lj-accent-ring: rgba(37, 99, 235, 0.22);
+
+  /* Crystal luminous selection & caret tokens */
+  --lj-selection-bg: rgba(99, 102, 241, 0.24);
+  --lj-selection-fg: #1e1b4b;
+  --lj-selection-code-bg: rgba(129, 140, 248, 0.44);
+  --lj-selection-code-fg: #ffffff;
+  --lj-selection-mark-bg: rgba(99, 102, 241, 0.36);
+  --lj-selection-ring: rgba(99, 102, 241, 0.55);
+  --lj-caret: #4f46e5;
+
+  /* Live Markdown source editor tokens */
+  --lj-src-syntax: #9a9aa6;
+  --lj-src-heading-mark: #a5b4fc;
+  --lj-src-heading-fg: #18181b;
+  --lj-src-heading-rule: #ececf0;
+  --lj-src-active-line: rgba(99, 102, 241, 0.048);
+  --lj-src-flash: rgba(99, 102, 241, 0.14);
+  --lj-src-code-bg: #f3f4f8;
+  --lj-src-code-fg: #be185d;
+  --lj-src-codeblock-bg: #f6f7fa;
+  --lj-src-codeblock-border: #e4e6ee;
+  --lj-src-codeblock-fg: #27272a;
+  --lj-src-fence-lang: #6366f1;
+  --lj-src-quote-bg: rgba(113, 113, 122, 0.045);
+  --lj-src-quote-bar: #c7cbd6;
+  --lj-src-quote-fg: #52525b;
+  --lj-src-list-mark: #6366f1;
+  --lj-src-highlight-bg: #fef08a;
+  --lj-src-highlight-fg: #713f12;
+  --lj-src-link: #2563eb;
+  --lj-src-link-url: #71717a;
+  --lj-src-wikilink-bg: rgba(37, 99, 235, 0.08);
+  --lj-src-wikilink-fg: #1d4ed8;
+  --lj-src-image-bg: rgba(16, 185, 129, 0.09);
+  --lj-src-image-fg: #047857;
+  --lj-src-table-header-bg: rgba(99, 102, 241, 0.045);
+  --lj-src-table-pipe: #a1a1aa;
+  --lj-src-hr-border: #d6d6db;
   --lj-cta-bg: #18181b;
   --lj-cta-fg: #ffffff;
   --lj-cta-hover: #2e2e33;
@@ -420,6 +467,44 @@ html[data-theme='dark'] {
   --lj-accent-hover: #8db4ff;
   --lj-accent-soft: rgba(96, 145, 255, 0.14);
   --lj-accent-ring: rgba(110, 160, 255, 0.32);
+
+  /* Crystal luminous selection & caret tokens (dark) */
+  --lj-selection-bg: rgba(129, 140, 248, 0.36);
+  --lj-selection-fg: #f8faff;
+  --lj-selection-code-bg: rgba(129, 140, 248, 0.46);
+  --lj-selection-code-fg: #ffffff;
+  --lj-selection-mark-bg: rgba(165, 180, 252, 0.46);
+  --lj-selection-ring: rgba(129, 140, 248, 0.65);
+  --lj-caret: #818cf8;
+
+  /* Live Markdown source editor tokens (dark) */
+  --lj-src-syntax: #686873;
+  --lj-src-heading-mark: #818cf8;
+  --lj-src-heading-fg: #f4f4f6;
+  --lj-src-heading-rule: #2a2a31;
+  --lj-src-active-line: rgba(129, 140, 248, 0.09);
+  --lj-src-flash: rgba(129, 140, 248, 0.22);
+  --lj-src-code-bg: rgba(255, 255, 255, 0.075);
+  --lj-src-code-fg: #f9a8d4;
+  --lj-src-codeblock-bg: #121215;
+  --lj-src-codeblock-border: #26262d;
+  --lj-src-codeblock-fg: #e4e4e7;
+  --lj-src-fence-lang: #a5b4fc;
+  --lj-src-quote-bg: rgba(255, 255, 255, 0.03);
+  --lj-src-quote-bar: #4b4f5e;
+  --lj-src-quote-fg: #b4b4be;
+  --lj-src-list-mark: #818cf8;
+  --lj-src-highlight-bg: rgba(250, 204, 21, 0.24);
+  --lj-src-highlight-fg: #fde68a;
+  --lj-src-link: #7aa7ff;
+  --lj-src-link-url: #888894;
+  --lj-src-wikilink-bg: rgba(110, 160, 255, 0.14);
+  --lj-src-wikilink-fg: #93b8ff;
+  --lj-src-image-bg: rgba(52, 211, 153, 0.14);
+  --lj-src-image-fg: #6ee7b7;
+  --lj-src-table-header-bg: rgba(129, 140, 248, 0.08);
+  --lj-src-table-pipe: #5a5a66;
+  --lj-src-hr-border: #3a3a44;
   --lj-cta-bg: #ededef;
   --lj-cta-fg: #0f0f11;
   --lj-cta-hover: #ffffff;
@@ -441,10 +526,6 @@ html[data-theme='dark'] {
     background-color: var(--lj-canvas);
     color: var(--lj-text);
     overflow: hidden;
-  }
-
-  ::selection {
-    background-color: var(--lj-accent-ring);
   }
 
   h1,
@@ -710,6 +791,24 @@ html[data-theme='dark'] .markdown-preview a[data-wiki-target] {
   border-color: rgba(110, 160, 255, 0.3);
 }
 
+html[data-theme='dark'] .ProseMirror a[data-wiki-target]:hover,
+html[data-theme='dark'] .markdown-preview a[data-wiki-target]:hover {
+  background: rgba(96, 145, 255, 0.24);
+}
+
+html[data-theme='dark'] .ProseMirror mark,
+html[data-theme='dark'] .markdown-preview mark {
+  background: rgba(250, 204, 21, 0.24);
+  color: #fde68a;
+}
+
+html[data-theme='dark'] .ProseMirror pre,
+html[data-theme='dark'] .markdown-preview pre {
+  background: #111114;
+  border: 1px solid var(--lj-border);
+  color: #e8e8eb;
+}
+
 html[data-theme='dark'] input,
 html[data-theme='dark'] select,
 html[data-theme='dark'] option,
@@ -812,104 +911,434 @@ html[data-theme='dark'] .lj-editor-gutter-btn.lj-editor-gutter-active {
   background-color: rgba(255, 255, 255, 0.075);
 }
 
+/* Window-wide luminous Crystal text selection & caret styling (outside @layer base for priority) */
+::selection {
+  background-color: var(--lj-selection-bg);
+  color: var(--lj-selection-fg);
+}
+
+input::selection,
+textarea::selection {
+  background-color: var(--lj-selection-bg);
+  color: var(--lj-selection-fg);
+}
+
+.ProseMirror pre ::selection,
+.markdown-preview pre ::selection,
+.lj-src-codeblock ::selection {
+  background-color: var(--lj-selection-code-bg);
+  color: var(--lj-selection-code-fg);
+}
+
+.ProseMirror mark::selection,
+.markdown-preview mark::selection,
+.lj-src-highlight::selection {
+  background-color: var(--lj-selection-mark-bg);
+  color: var(--lj-selection-fg);
+}
+
+.ProseMirror-selectednode {
+  outline: 2px solid var(--lj-selection-ring);
+  outline-offset: 2px;
+  border-radius: 0.375rem;
+}
+
+.ProseMirror,
+.lj-md-source-editor,
+input,
+textarea {
+  caret-color: var(--lj-caret);
+}
+
+@media (forced-colors: active) {
+  ::selection,
+  input::selection,
+  textarea::selection,
+  .ProseMirror pre ::selection,
+  .markdown-preview pre ::selection,
+  .lj-src-codeblock ::selection,
+  .ProseMirror mark::selection,
+  .markdown-preview mark::selection,
+  .lj-src-highlight::selection {
+    background-color: Highlight;
+    color: HighlightText;
+  }
+
+  .ProseMirror-selectednode {
+    outline-color: Highlight;
+  }
+}
+
+/* Live-styled Markdown Source Editor (ProseMirror-backed) & line-number gutters */
 .lj-md-split-pane {
   position: relative;
   min-width: 0;
   flex: 1 1 0%;
-  font-family: var(--font-mono);
-  font-size: calc(0.78rem * var(--crystal-zoom, 1));
-  line-height: 1.625;
 }
 
-.lj-md-mirror {
-  position: absolute;
-  inset: 0 auto auto 0;
-  width: 100%;
-  visibility: hidden;
-  pointer-events: none;
-  z-index: -1;
-  font: inherit;
-  padding: 0 0.75rem;
-  box-sizing: border-box;
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
-  word-break: normal;
-  tab-size: 2;
-}
-
-.lj-md-mirror-line {
-  min-height: 1.625em;
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
-  word-break: normal;
-}
-
-.lj-md-grow-wrap {
+.lj-md-source-mount {
   min-width: 0;
   width: 100%;
-  align-self: start;
-  font: inherit;
 }
 
-.lj-md-textarea {
-  field-sizing: content;
-  display: block;
-  width: 100%;
-  height: auto;
-  min-block-size: 420px;
-  padding: 0.75rem;
-  border: 0 !important;
-  box-sizing: border-box;
-  background: transparent !important;
-  font: inherit;
-  tab-size: 2;
-  resize: none;
-  overflow: hidden;
+.ProseMirror.lj-md-source-editor {
+  outline: none;
+  min-height: 420px;
+  padding: 0.85rem 1rem;
+  font-family: var(--font-sans);
+  font-size: calc(0.875rem * var(--crystal-zoom, 1));
+  line-height: 1.72;
+  color: var(--lj-text);
   white-space: pre-wrap;
   overflow-wrap: break-word;
   word-break: normal;
+  tab-size: 2;
+  box-sizing: border-box;
 }
 
-.lj-md-textarea:focus,
-.lj-md-textarea:focus-visible {
-  outline: none !important;
-  box-shadow: none !important;
+.ProseMirror.lj-md-source-editor.lj-md-source-editor-fullscreen {
+  min-height: 65vh;
 }
 
-.lj-md-grow-wrap.lj-md-grow-wrap-fullscreen > .lj-md-textarea {
-  min-block-size: 65vh;
+.ProseMirror.lj-md-source-editor > .lj-src-line {
+  position: relative;
+  min-height: 1.72em;
+  padding: 0.04em 0.35em;
+  margin: 0;
+  border-radius: 0.25rem;
+  transition: background-color 110ms ease;
 }
 
-@supports not (field-sizing: content) {
-  .lj-md-grow-wrap {
-    display: grid;
-  }
+.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-line-active {
+  background-color: var(--lj-src-active-line);
+}
 
-  .lj-md-grow-wrap::after,
-  .lj-md-grow-wrap > .lj-md-textarea {
-    grid-area: 1 / 1 / 2 / 2;
-    font: inherit;
-    padding: 0.75rem;
-    border: 0;
-    min-block-size: 420px;
-    box-sizing: border-box;
-    white-space: pre-wrap;
-    overflow-wrap: break-word;
-    word-break: normal;
-    tab-size: 2;
-  }
+.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-line-flash {
+  animation: lj-src-flash-anim 1100ms cubic-bezier(0.22, 1, 0.36, 1);
+}
 
-  .lj-md-grow-wrap::after {
-    content: attr(data-replicated-value) " ";
-    visibility: hidden;
-    pointer-events: none;
+@keyframes lj-src-flash-anim {
+  0% {
+    background-color: var(--lj-src-flash);
   }
+  100% {
+    background-color: transparent;
+  }
+}
 
-  .lj-md-grow-wrap > .lj-md-textarea {
-    height: 100%;
-    resize: none;
-    overflow: hidden;
-  }
+.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-empty::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--lj-text-subtle);
+  pointer-events: none;
+}
+
+/* Syntax markers (subtle, dimmed, never hidden so raw Markdown stays cleanly editable) */
+.lj-src-syntax {
+  color: var(--lj-src-syntax);
+  font-family: var(--font-mono);
+  font-weight: 400;
+}
+
+.lj-src-heading-mark {
+  color: var(--lj-src-heading-mark);
+  font-weight: 600;
+}
+
+/* Headings rendered in place */
+.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-h1 {
+  font-size: 1.62em;
+  font-weight: 700;
+  line-height: 1.32;
+  letter-spacing: -0.02em;
+  color: var(--lj-src-heading-fg);
+  padding-top: 0.55em;
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid var(--lj-src-heading-rule);
+}
+
+.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-h2 {
+  font-size: 1.36em;
+  font-weight: 650;
+  line-height: 1.38;
+  letter-spacing: -0.015em;
+  color: var(--lj-src-heading-fg);
+  padding-top: 0.45em;
+  padding-bottom: 0.14em;
+}
+
+.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-h3 {
+  font-size: 1.18em;
+  font-weight: 600;
+  line-height: 1.44;
+  color: var(--lj-src-heading-fg);
+  padding-top: 0.36em;
+  padding-bottom: 0.1em;
+}
+
+.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-h4 {
+  font-size: 1.07em;
+  font-weight: 600;
+  line-height: 1.48;
+  color: var(--lj-src-heading-fg);
+  padding-top: 0.26em;
+  padding-bottom: 0.06em;
+}
+
+.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-h5,
+.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-h6 {
+  font-size: 1.01em;
+  font-weight: 600;
+  line-height: 1.54;
+  color: var(--lj-text-2);
+  padding-top: 0.2em;
+  padding-bottom: 0.04em;
+}
+
+.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-h1 .lj-src-heading-mark,
+.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-h2 .lj-src-heading-mark,
+.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-h3 .lj-src-heading-mark,
+.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-h4 .lj-src-heading-mark,
+.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-h5 .lj-src-heading-mark,
+.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-h6 .lj-src-heading-mark {
+  font-size: 0.72em;
+  vertical-align: 0.06em;
+}
+
+/* Inline emphasis & semantic styles */
+.lj-src-bold {
+  font-weight: 700;
+  color: var(--lj-text);
+}
+
+.lj-src-italic {
+  font-style: italic;
+}
+
+.lj-src-bold-italic {
+  font-weight: 700;
+  font-style: italic;
+  color: var(--lj-text);
+}
+
+.lj-src-strike {
+  text-decoration: line-through;
+  text-decoration-color: var(--lj-text-subtle);
+  color: var(--lj-text-muted);
+}
+
+.lj-src-highlight {
+  background-color: var(--lj-src-highlight-bg);
+  color: var(--lj-src-highlight-fg);
+  border-radius: 0.2rem;
+  padding: 0.04em 0.14em;
+}
+
+.lj-src-inline-code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  background-color: var(--lj-src-code-bg);
+  color: var(--lj-src-code-fg);
+  border-radius: 0.25rem;
+  padding: 0.08em 0.25em;
+}
+
+.lj-src-code-mark {
+  font-size: 0.85em;
+  background-color: var(--lj-src-code-bg);
+  border-radius: 0.2rem;
+}
+
+/* Fenced code blocks */
+.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-codeblock {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  line-height: 1.62;
+  color: var(--lj-src-codeblock-fg);
+  background-color: var(--lj-src-codeblock-bg);
+  border-left: 1px solid var(--lj-src-codeblock-border);
+  border-right: 1px solid var(--lj-src-codeblock-border);
+  border-radius: 0;
+  padding: 0.08em 0.85em;
+}
+
+.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-codeblock-start {
+  border-top: 1px solid var(--lj-src-codeblock-border);
+  border-top-left-radius: 0.45rem;
+  border-top-right-radius: 0.45rem;
+  padding-top: 0.35em;
+}
+
+.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-codeblock-end {
+  border-bottom: 1px solid var(--lj-src-codeblock-border);
+  border-bottom-left-radius: 0.45rem;
+  border-bottom-right-radius: 0.45rem;
+  padding-bottom: 0.35em;
+}
+
+.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-codeblock.lj-src-line-active {
+  background-color: color-mix(in oklab, var(--lj-src-codeblock-bg), var(--lj-accent) 6%);
+}
+
+.lj-src-fence-lang {
+  color: var(--lj-src-fence-lang);
+  font-weight: 500;
+}
+
+/* Blockquotes */
+.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-blockquote {
+  border-left: 3px solid var(--lj-src-quote-bar);
+  background-color: var(--lj-src-quote-bg);
+  color: var(--lj-src-quote-fg);
+  border-radius: 0 0.25rem 0.25rem 0;
+  padding-left: 0.75em;
+}
+
+.lj-src-quote-mark {
+  color: var(--lj-src-quote-bar);
+  font-weight: 700;
+}
+
+/* Lists & tasks */
+.lj-src-list-mark {
+  color: var(--lj-src-list-mark);
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.lj-src-task-unchecked {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  color: var(--lj-src-list-mark);
+  background-color: var(--lj-src-wikilink-bg);
+  border-radius: 0.25rem;
+  padding: 0.04em 0.18em;
+}
+
+.lj-src-task-checked-mark {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  color: #059669;
+  background-color: var(--lj-src-image-bg);
+  border-radius: 0.25rem;
+  padding: 0.04em 0.18em;
+}
+
+html[data-theme='dark'] .lj-src-task-checked-mark {
+  color: #6ee7b7;
+}
+
+.lj-src-task-checked-text {
+  text-decoration: line-through;
+  text-decoration-color: var(--lj-text-subtle);
+  color: var(--lj-text-subtle);
+}
+
+/* Links, wikilinks & images */
+.lj-src-link-text {
+  color: var(--lj-src-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.lj-src-link-url {
+  color: var(--lj-src-link-url);
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+}
+
+.lj-src-wikilink {
+  color: var(--lj-src-wikilink-fg);
+  background-color: var(--lj-src-wikilink-bg);
+  border-radius: 0.25rem;
+  padding: 0.04em 0.2em;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.lj-src-wikilink-target {
+  opacity: 0.72;
+  font-weight: 400;
+}
+
+.lj-src-image-alt {
+  color: var(--lj-src-image-fg);
+  background-color: var(--lj-src-image-bg);
+  border-radius: 0.25rem;
+  padding: 0.04em 0.22em;
+  font-weight: 500;
+}
+
+/* Sticky formatting toolbar top-edge mask prevents scrolled text peeking above p-4 container */
+.lj-editor-sticky-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+
+.lj-editor-sticky-toolbar::before {
+  content: '';
+  position: absolute;
+  left: -1rem;
+  right: -1rem;
+  bottom: 100%;
+  height: 1.15rem;
+  background-color: var(--lj-surface);
+  pointer-events: none;
+}
+
+.lj-editor-sticky-toolbar-fullscreen::before {
+  background-color: #fafafa;
+}
+
+html[data-theme='dark'] .lj-editor-sticky-toolbar-fullscreen::before {
+  background-color: var(--lj-canvas);
+}
+
+/* Horizontal rule (keep block flow so ProseMirror caret stays rock-solid) */
+.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-hr {
+  position: relative;
+  padding-top: 0.45em;
+  padding-bottom: 0.45em;
+  background-image: linear-gradient(var(--lj-src-hr-border), var(--lj-src-hr-border));
+  background-repeat: no-repeat;
+  background-size: calc(100% - 3.6em) 1px;
+  background-position: 3.1em center;
+}
+
+.lj-src-hr-mark {
+  color: var(--lj-src-syntax);
+  font-family: var(--font-mono);
+  font-size: 0.82em;
+  padding-right: 0.4em;
+}
+
+/* GFM tables */
+.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-table-header {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  font-weight: 600;
+  background-color: var(--lj-src-table-header-bg);
+  border-top-left-radius: 0.35rem;
+  border-top-right-radius: 0.35rem;
+}
+
+.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-table-sep {
+  font-family: var(--font-mono);
+  font-size: 0.82em;
+  color: var(--lj-src-syntax);
+  background-color: var(--lj-src-table-header-bg);
+}
+
+.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-table-row {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+}
+
+.lj-src-table-pipe {
+  color: var(--lj-src-table-pipe);
 }
 
 /* Quick Open match highlights, input reset & subtle badges */

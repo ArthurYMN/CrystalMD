@@ -1,6 +1,6 @@
 {
   "name": "crystal-md",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "private": true,
   "description": "CrystalMD - 跨平台本地 Markdown 编辑器与知识库管理工具",
   "type": "module",
@@ -16,6 +16,7 @@
     "icons": "node scripts/generate-icons.mjs",
     "pack": "npm run build && electron-builder --dir",
     "dist:mac": "npm run build && electron-builder --mac",
+    "dist:win": "npm run build && electron-builder --win --x64",
     "dist": "npm run build && electron-builder"
   },
   "dependencies": {
@@ -143,9 +144,23 @@
     },
     "win": {
       "target": [
-        "nsis"
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
       ],
       "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "CrystalMD",
+      "perMachine": false,
+      "artifactName": "${productName}-${version}-win-${arch}-setup.${ext}"
     },
     "linux": {
       "target": [

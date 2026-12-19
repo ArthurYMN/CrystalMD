@@ -488,9 +488,11 @@ export class CrystalUpdater {
       }
 
       if (process.platform === 'win32') {
-        const child = spawn(filePath, [], { detached: true, stdio: 'ignore' });
-        child.unref();
-        setTimeout(() => app.quit(), 300);
+        const openErr = await shell.openPath(filePath);
+        if (openErr) {
+          throw new Error(openErr);
+        }
+        setTimeout(() => app.quit(), 400);
         return {
           ok: true,
           mode: 'relaunch',
