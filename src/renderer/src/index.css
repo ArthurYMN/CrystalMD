@@ -400,43 +400,17 @@ dialog[open]::backdrop {
   --lj-accent-soft: rgba(37, 99, 235, 0.08);
   --lj-accent-ring: rgba(37, 99, 235, 0.22);
 
-  /* Crystal luminous selection & caret tokens */
-  --lj-selection-bg: rgba(99, 102, 241, 0.24);
+  /* Crystal Indigo Halo Selection */
+  --lj-selection-bg: rgba(99, 102, 241, 0.2);
+  --lj-selection-bg-strong: rgba(79, 70, 229, 0.28);
+  --lj-selection-bg-inactive: rgba(99, 102, 241, 0.11);
   --lj-selection-fg: #1e1b4b;
-  --lj-selection-code-bg: rgba(129, 140, 248, 0.44);
-  --lj-selection-code-fg: #ffffff;
-  --lj-selection-mark-bg: rgba(99, 102, 241, 0.36);
+  --lj-selection-code-bg: rgba(129, 140, 248, 0.36);
+  --lj-selection-code-fg: #f8fafc;
+  --lj-selection-mark-bg: rgba(79, 70, 229, 0.32);
+  --lj-selection-mark-fg: #1e1b4b;
   --lj-selection-ring: rgba(99, 102, 241, 0.55);
   --lj-caret: #4f46e5;
-
-  /* Live Markdown source editor tokens */
-  --lj-src-syntax: #9a9aa6;
-  --lj-src-heading-mark: #a5b4fc;
-  --lj-src-heading-fg: #18181b;
-  --lj-src-heading-rule: #ececf0;
-  --lj-src-active-line: rgba(99, 102, 241, 0.048);
-  --lj-src-flash: rgba(99, 102, 241, 0.14);
-  --lj-src-code-bg: #f3f4f8;
-  --lj-src-code-fg: #be185d;
-  --lj-src-codeblock-bg: #f6f7fa;
-  --lj-src-codeblock-border: #e4e6ee;
-  --lj-src-codeblock-fg: #27272a;
-  --lj-src-fence-lang: #6366f1;
-  --lj-src-quote-bg: rgba(113, 113, 122, 0.045);
-  --lj-src-quote-bar: #c7cbd6;
-  --lj-src-quote-fg: #52525b;
-  --lj-src-list-mark: #6366f1;
-  --lj-src-highlight-bg: #fef08a;
-  --lj-src-highlight-fg: #713f12;
-  --lj-src-link: #2563eb;
-  --lj-src-link-url: #71717a;
-  --lj-src-wikilink-bg: rgba(37, 99, 235, 0.08);
-  --lj-src-wikilink-fg: #1d4ed8;
-  --lj-src-image-bg: rgba(16, 185, 129, 0.09);
-  --lj-src-image-fg: #047857;
-  --lj-src-table-header-bg: rgba(99, 102, 241, 0.045);
-  --lj-src-table-pipe: #a1a1aa;
-  --lj-src-hr-border: #d6d6db;
   --lj-cta-bg: #18181b;
   --lj-cta-fg: #ffffff;
   --lj-cta-hover: #2e2e33;
@@ -468,43 +442,17 @@ html[data-theme='dark'] {
   --lj-accent-soft: rgba(96, 145, 255, 0.14);
   --lj-accent-ring: rgba(110, 160, 255, 0.32);
 
-  /* Crystal luminous selection & caret tokens (dark) */
-  --lj-selection-bg: rgba(129, 140, 248, 0.36);
-  --lj-selection-fg: #f8faff;
-  --lj-selection-code-bg: rgba(129, 140, 248, 0.46);
-  --lj-selection-code-fg: #ffffff;
-  --lj-selection-mark-bg: rgba(165, 180, 252, 0.46);
+  /* Crystal Indigo Halo Selection (dark mode) */
+  --lj-selection-bg: rgba(129, 140, 248, 0.32);
+  --lj-selection-bg-strong: rgba(129, 140, 248, 0.42);
+  --lj-selection-bg-inactive: rgba(129, 140, 248, 0.18);
+  --lj-selection-fg: #eef2ff;
+  --lj-selection-code-bg: rgba(129, 140, 248, 0.4);
+  --lj-selection-code-fg: #f8fafc;
+  --lj-selection-mark-bg: rgba(129, 140, 248, 0.42);
+  --lj-selection-mark-fg: #fffbeb;
   --lj-selection-ring: rgba(129, 140, 248, 0.65);
   --lj-caret: #818cf8;
-
-  /* Live Markdown source editor tokens (dark) */
-  --lj-src-syntax: #686873;
-  --lj-src-heading-mark: #818cf8;
-  --lj-src-heading-fg: #f4f4f6;
-  --lj-src-heading-rule: #2a2a31;
-  --lj-src-active-line: rgba(129, 140, 248, 0.09);
-  --lj-src-flash: rgba(129, 140, 248, 0.22);
-  --lj-src-code-bg: rgba(255, 255, 255, 0.075);
-  --lj-src-code-fg: #f9a8d4;
-  --lj-src-codeblock-bg: #121215;
-  --lj-src-codeblock-border: #26262d;
-  --lj-src-codeblock-fg: #e4e4e7;
-  --lj-src-fence-lang: #a5b4fc;
-  --lj-src-quote-bg: rgba(255, 255, 255, 0.03);
-  --lj-src-quote-bar: #4b4f5e;
-  --lj-src-quote-fg: #b4b4be;
-  --lj-src-list-mark: #818cf8;
-  --lj-src-highlight-bg: rgba(250, 204, 21, 0.24);
-  --lj-src-highlight-fg: #fde68a;
-  --lj-src-link: #7aa7ff;
-  --lj-src-link-url: #888894;
-  --lj-src-wikilink-bg: rgba(110, 160, 255, 0.14);
-  --lj-src-wikilink-fg: #93b8ff;
-  --lj-src-image-bg: rgba(52, 211, 153, 0.14);
-  --lj-src-image-fg: #6ee7b7;
-  --lj-src-table-header-bg: rgba(129, 140, 248, 0.08);
-  --lj-src-table-pipe: #5a5a66;
-  --lj-src-hr-border: #3a3a44;
   --lj-cta-bg: #ededef;
   --lj-cta-fg: #0f0f11;
   --lj-cta-hover: #ffffff;
@@ -911,30 +859,34 @@ html[data-theme='dark'] .lj-editor-gutter-btn.lj-editor-gutter-active {
   background-color: rgba(255, 255, 255, 0.075);
 }
 
-/* Window-wide luminous Crystal text selection & caret styling (outside @layer base for priority) */
+/* Window-wide luminous Crystal Indigo Halo text selection & caret styling (outside @layer base for priority) */
 ::selection {
   background-color: var(--lj-selection-bg);
   color: var(--lj-selection-fg);
+  text-shadow: 0 0 12px rgba(99, 102, 241, 0.16);
 }
 
 input::selection,
 textarea::selection {
-  background-color: var(--lj-selection-bg);
+  background-color: var(--lj-selection-bg-strong);
   color: var(--lj-selection-fg);
 }
 
 .ProseMirror pre ::selection,
 .markdown-preview pre ::selection,
-.lj-src-codeblock ::selection {
+.cm-md-codeblock-line::selection,
+.cm-md-codeblock-line *::selection {
   background-color: var(--lj-selection-code-bg);
   color: var(--lj-selection-code-fg);
+  text-shadow: 0 0 10px rgba(129, 140, 248, 0.35);
 }
 
 .ProseMirror mark::selection,
 .markdown-preview mark::selection,
-.lj-src-highlight::selection {
+.cm-md-highlight::selection,
+.cm-md-highlight *::selection {
   background-color: var(--lj-selection-mark-bg);
-  color: var(--lj-selection-fg);
+  color: var(--lj-selection-mark-fg);
 }
 
 .ProseMirror-selectednode {
@@ -944,10 +896,35 @@ textarea::selection {
 }
 
 .ProseMirror,
-.lj-md-source-editor,
 input,
 textarea {
   caret-color: var(--lj-caret);
+}
+
+@media (prefers-contrast: more) {
+  ::selection,
+  input::selection,
+  textarea::selection {
+    background-color: #3730a3;
+    color: #ffffff;
+    text-shadow: none;
+  }
+
+  html[data-theme='dark'] ::selection,
+  html[data-theme='dark'] input::selection,
+  html[data-theme='dark'] textarea::selection,
+  .ProseMirror pre ::selection,
+  .markdown-preview pre ::selection,
+  .cm-md-codeblock-line::selection,
+  .cm-md-codeblock-line *::selection,
+  .ProseMirror mark::selection,
+  .markdown-preview mark::selection,
+  .cm-md-highlight::selection,
+  .cm-md-highlight *::selection {
+    background-color: #818cf8;
+    color: #0b0b12;
+    text-shadow: none;
+  }
 }
 
 @media (forced-colors: active) {
@@ -956,12 +933,15 @@ textarea {
   textarea::selection,
   .ProseMirror pre ::selection,
   .markdown-preview pre ::selection,
-  .lj-src-codeblock ::selection,
+  .cm-md-codeblock-line::selection,
+  .cm-md-codeblock-line *::selection,
   .ProseMirror mark::selection,
   .markdown-preview mark::selection,
-  .lj-src-highlight::selection {
+  .cm-md-highlight::selection,
+  .cm-md-highlight *::selection {
     background-color: Highlight;
     color: HighlightText;
+    text-shadow: none;
   }
 
   .ProseMirror-selectednode {
@@ -969,306 +949,566 @@ textarea {
   }
 }
 
-/* Live-styled Markdown Source Editor (ProseMirror-backed) & line-number gutters */
-.lj-md-split-pane {
-  position: relative;
-  min-width: 0;
-  flex: 1 1 0%;
-}
-
-.lj-md-source-mount {
-  min-width: 0;
+/* Live-rendering CodeMirror 6 split source editor */
+.lj-live-cm-host {
   width: 100%;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
-.ProseMirror.lj-md-source-editor {
-  outline: none;
-  min-height: 420px;
-  padding: 0.85rem 1rem;
+.lj-live-cm-host .cm-editor {
+  background-color: transparent;
+  color: var(--lj-text);
   font-family: var(--font-sans);
   font-size: calc(0.875rem * var(--crystal-zoom, 1));
-  line-height: 1.72;
-  color: var(--lj-text);
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
-  word-break: normal;
-  tab-size: 2;
-  box-sizing: border-box;
+  line-height: 1.7;
+  min-height: 360px;
 }
 
-.ProseMirror.lj-md-source-editor.lj-md-source-editor-fullscreen {
-  min-height: 65vh;
+.lj-live-cm-host.lj-live-cm-fullscreen .cm-editor {
+  min-height: 62vh;
 }
 
-.ProseMirror.lj-md-source-editor > .lj-src-line {
-  position: relative;
-  min-height: 1.72em;
-  padding: 0.04em 0.35em;
-  margin: 0;
-  border-radius: 0.25rem;
-  transition: background-color 110ms ease;
+.lj-live-cm-host .cm-editor.cm-focused {
+  outline: none;
 }
 
-.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-line-active {
-  background-color: var(--lj-src-active-line);
+.lj-live-cm-host .cm-scroller {
+  font-family: inherit;
+  line-height: inherit;
+  overflow: visible;
 }
 
-.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-line-flash {
-  animation: lj-src-flash-anim 1100ms cubic-bezier(0.22, 1, 0.36, 1);
+.lj-live-cm-host .cm-content {
+  padding: 0.75rem 0.85rem 1.25rem;
+  caret-color: var(--lj-accent);
+  min-height: 340px;
 }
 
-@keyframes lj-src-flash-anim {
-  0% {
-    background-color: var(--lj-src-flash);
-  }
-  100% {
-    background-color: transparent;
-  }
+.lj-live-cm-host.lj-live-cm-fullscreen .cm-content {
+  min-height: 58vh;
 }
 
-.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-empty::before {
-  content: attr(data-placeholder);
-  float: left;
-  height: 0;
+.lj-live-cm-host .cm-line {
+  padding: 0 0.25rem;
+}
+
+.lj-live-cm-host .cm-gutters {
+  background-color: var(--lj-surface-2);
+  border-right: 1px solid var(--lj-border);
   color: var(--lj-text-subtle);
-  pointer-events: none;
-}
-
-/* Syntax markers (subtle, dimmed, never hidden so raw Markdown stays cleanly editable) */
-.lj-src-syntax {
-  color: var(--lj-src-syntax);
   font-family: var(--font-mono);
-  font-weight: 400;
+  font-size: calc(0.72rem * var(--crystal-zoom, 1));
+  font-variant-numeric: tabular-nums;
+  user-select: none;
 }
 
-.lj-src-heading-mark {
-  color: var(--lj-src-heading-mark);
+.lj-live-cm-host .cm-lineNumbers .cm-gutterElement {
+  padding: 0 0.5rem 0 0.55rem;
+  min-width: 2.35rem;
+  cursor: pointer;
+}
+
+.lj-live-cm-host .cm-activeLine {
+  background-color: rgba(99, 102, 241, 0.035);
+}
+
+html[data-theme='dark'] .lj-live-cm-host .cm-activeLine {
+  background-color: rgba(129, 140, 248, 0.06);
+}
+
+.lj-live-cm-host .cm-activeLineGutter {
+  background-color: rgba(99, 102, 241, 0.08);
+  color: var(--lj-text);
   font-weight: 600;
 }
 
-/* Headings rendered in place */
-.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-h1 {
-  font-size: 1.62em;
+html[data-theme='dark'] .lj-live-cm-host .cm-activeLineGutter {
+  background-color: rgba(129, 140, 248, 0.14);
+  color: #eef2ff;
+}
+
+.lj-live-cm-host .cm-cursor,
+.lj-live-cm-host .cm-dropCursor {
+  border-left: 2px solid var(--lj-accent);
+}
+
+.lj-live-cm-host .cm-selectionBackground {
+  background-color: var(--lj-selection-bg-inactive) !important;
+}
+
+.lj-live-cm-host .cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
+  background-color: var(--lj-selection-bg-strong) !important;
+  box-shadow: 0 0 0 1px rgba(99, 102, 241, 0.16);
+}
+
+html[data-theme='dark'] .lj-live-cm-host .cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
+  box-shadow: 0 0 0 1px rgba(129, 140, 248, 0.28);
+}
+
+@media (prefers-contrast: more) {
+  .lj-live-cm-host .cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
+    background-color: rgba(55, 48, 163, 0.48) !important;
+  }
+
+  html[data-theme='dark'] .lj-live-cm-host .cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
+    background-color: rgba(129, 140, 248, 0.56) !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .lj-live-cm-host .cm-selectionBackground,
+  .lj-live-cm-host .cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
+    background-color: Highlight !important;
+    box-shadow: none;
+  }
+}
+
+.lj-live-cm-host .cm-placeholder {
+  color: var(--lj-text-subtle);
+}
+
+/* Headings */
+.lj-live-cm-host .cm-md-h1 {
+  font-size: 1.55em;
   font-weight: 700;
   line-height: 1.32;
-  letter-spacing: -0.02em;
-  color: var(--lj-src-heading-fg);
-  padding-top: 0.55em;
-  padding-bottom: 0.25em;
-  border-bottom: 1px solid var(--lj-src-heading-rule);
-}
-
-.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-h2 {
-  font-size: 1.36em;
-  font-weight: 650;
-  line-height: 1.38;
+  padding-top: 0.4em;
+  padding-bottom: 0.22em;
+  color: var(--lj-text);
   letter-spacing: -0.015em;
-  color: var(--lj-src-heading-fg);
-  padding-top: 0.45em;
-  padding-bottom: 0.14em;
 }
 
-.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-h3 {
-  font-size: 1.18em;
-  font-weight: 600;
-  line-height: 1.44;
-  color: var(--lj-src-heading-fg);
-  padding-top: 0.36em;
-  padding-bottom: 0.1em;
+.lj-live-cm-host .cm-md-h2 {
+  font-size: 1.32em;
+  font-weight: 650;
+  line-height: 1.36;
+  padding-top: 0.34em;
+  padding-bottom: 0.16em;
+  color: var(--lj-text);
 }
 
-.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-h4 {
-  font-size: 1.07em;
+.lj-live-cm-host .cm-md-h3 {
+  font-size: 1.15em;
   font-weight: 600;
-  line-height: 1.48;
-  color: var(--lj-src-heading-fg);
+  line-height: 1.4;
   padding-top: 0.26em;
-  padding-bottom: 0.06em;
+  padding-bottom: 0.1em;
+  color: var(--lj-text);
 }
 
-.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-h5,
-.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-h6 {
-  font-size: 1.01em;
+.lj-live-cm-host .cm-md-h4,
+.lj-live-cm-host .cm-md-h5,
+.lj-live-cm-host .cm-md-h6 {
+  font-size: 1.03em;
   font-weight: 600;
-  line-height: 1.54;
-  color: var(--lj-text-2);
+  line-height: 1.45;
   padding-top: 0.2em;
-  padding-bottom: 0.04em;
+  color: var(--lj-text-2);
 }
 
-.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-h1 .lj-src-heading-mark,
-.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-h2 .lj-src-heading-mark,
-.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-h3 .lj-src-heading-mark,
-.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-h4 .lj-src-heading-mark,
-.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-h5 .lj-src-heading-mark,
-.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-h6 .lj-src-heading-mark {
-  font-size: 0.72em;
-  vertical-align: 0.06em;
+/* Inline marks */
+.lj-live-cm-host .cm-md-syntax {
+  color: var(--lj-text-subtle);
+  opacity: 0.72;
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  font-weight: 400;
+  letter-spacing: -0.01em;
 }
 
-/* Inline emphasis & semantic styles */
-.lj-src-bold {
+html[data-theme='dark'] .lj-live-cm-host .cm-md-syntax {
+  opacity: 0.78;
+}
+
+.lj-live-cm-host .cm-md-strong {
   font-weight: 700;
   color: var(--lj-text);
 }
 
-.lj-src-italic {
+.lj-live-cm-host .cm-md-em {
   font-style: italic;
 }
 
-.lj-src-bold-italic {
-  font-weight: 700;
-  font-style: italic;
-  color: var(--lj-text);
-}
-
-.lj-src-strike {
+.lj-live-cm-host .cm-md-strike {
   text-decoration: line-through;
-  text-decoration-color: var(--lj-text-subtle);
   color: var(--lj-text-muted);
 }
 
-.lj-src-highlight {
-  background-color: var(--lj-src-highlight-bg);
-  color: var(--lj-src-highlight-fg);
-  border-radius: 0.2rem;
-  padding: 0.04em 0.14em;
+.lj-live-cm-host .cm-md-highlight {
+  background: #fef08a;
+  color: #713f12;
+  padding: 0.04em 0.25em;
+  border-radius: 0.22rem;
 }
 
-.lj-src-inline-code {
+html[data-theme='dark'] .lj-live-cm-host .cm-md-highlight {
+  background: rgba(245, 158, 11, 0.28);
+  color: #fde68a;
+  box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.26);
+}
+
+.lj-live-cm-host .cm-md-inline-code {
+  background: #f4f4f5;
+  color: #18181b;
+  padding: 0.08em 0.34em;
+  border-radius: 0.28rem;
   font-family: var(--font-mono);
-  font-size: 0.88em;
-  background-color: var(--lj-src-code-bg);
-  color: var(--lj-src-code-fg);
-  border-radius: 0.25rem;
-  padding: 0.08em 0.25em;
+  font-size: 0.87em;
 }
 
-.lj-src-code-mark {
-  font-size: 0.85em;
-  background-color: var(--lj-src-code-bg);
-  border-radius: 0.2rem;
+html[data-theme='dark'] .lj-live-cm-host .cm-md-inline-code {
+  background: var(--lj-surface-3);
+  color: #e4e4e7;
 }
 
 /* Fenced code blocks */
-.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-codeblock {
+.lj-live-cm-host .cm-md-codeblock-line {
+  background: #18181b;
+  color: #e8e8eb;
   font-family: var(--font-mono);
   font-size: 0.86em;
   line-height: 1.62;
-  color: var(--lj-src-codeblock-fg);
-  background-color: var(--lj-src-codeblock-bg);
-  border-left: 1px solid var(--lj-src-codeblock-border);
-  border-right: 1px solid var(--lj-src-codeblock-border);
-  border-radius: 0;
-  padding: 0.08em 0.85em;
+  padding-inline: 0.85rem;
 }
 
-.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-codeblock-start {
-  border-top: 1px solid var(--lj-src-codeblock-border);
-  border-top-left-radius: 0.45rem;
-  border-top-right-radius: 0.45rem;
-  padding-top: 0.35em;
+html[data-theme='dark'] .lj-live-cm-host .cm-md-codeblock-line {
+  background: #0d0d10;
+  color: #e8e8ee;
+  border-inline: 1px solid var(--lj-border);
 }
 
-.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-codeblock-end {
-  border-bottom: 1px solid var(--lj-src-codeblock-border);
-  border-bottom-left-radius: 0.45rem;
-  border-bottom-right-radius: 0.45rem;
-  padding-bottom: 0.35em;
+.lj-live-cm-host .cm-md-codeblock-start {
+  border-top-left-radius: 0.5rem;
+  border-top-right-radius: 0.5rem;
+  padding-top: 0.45rem;
+  margin-top: 0.25rem;
 }
 
-.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-codeblock.lj-src-line-active {
-  background-color: color-mix(in oklab, var(--lj-src-codeblock-bg), var(--lj-accent) 6%);
+html[data-theme='dark'] .lj-live-cm-host .cm-md-codeblock-start {
+  border-top: 1px solid var(--lj-border);
 }
 
-.lj-src-fence-lang {
-  color: var(--lj-src-fence-lang);
-  font-weight: 500;
+.lj-live-cm-host .cm-md-codeblock-end {
+  border-bottom-left-radius: 0.5rem;
+  border-bottom-right-radius: 0.5rem;
+  padding-bottom: 0.45rem;
+  margin-bottom: 0.25rem;
 }
 
-/* Blockquotes */
-.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-blockquote {
-  border-left: 3px solid var(--lj-src-quote-bar);
-  background-color: var(--lj-src-quote-bg);
-  color: var(--lj-src-quote-fg);
-  border-radius: 0 0.25rem 0.25rem 0;
-  padding-left: 0.75em;
+html[data-theme='dark'] .lj-live-cm-host .cm-md-codeblock-end {
+  border-bottom: 1px solid var(--lj-border);
 }
 
-.lj-src-quote-mark {
-  color: var(--lj-src-quote-bar);
+.lj-live-cm-host .cm-md-codeblock-fence {
+  color: #71717a;
+}
+
+.lj-live-cm-host .cm-md-codeblock-lang {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0 0.4rem;
+  border-radius: 0.25rem;
+  background: rgba(255, 255, 255, 0.1);
+  color: #a1a1aa;
+  font-family: var(--font-mono);
+  font-size: 0.72em;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  vertical-align: middle;
+}
+
+/* Blockquote */
+.lj-live-cm-host .cm-md-blockquote-line {
+  border-left: 3px solid var(--lj-border-strong);
+  background: var(--lj-surface-2);
+  color: var(--lj-text-muted);
+  padding-left: 0.8rem;
+  padding-right: 0.6rem;
+}
+
+/* Lists & Task checkbox */
+.lj-live-cm-host .cm-md-bullet-dot {
+  color: var(--lj-accent);
   font-weight: 700;
+  padding-right: 0.15em;
 }
 
-/* Lists & tasks */
-.lj-src-list-mark {
-  color: var(--lj-src-list-mark);
+.lj-live-cm-host .cm-md-list-marker {
+  color: var(--lj-accent);
   font-family: var(--font-mono);
   font-weight: 600;
 }
 
-.lj-src-task-unchecked {
-  font-family: var(--font-mono);
-  font-size: 0.88em;
-  color: var(--lj-src-list-mark);
-  background-color: var(--lj-src-wikilink-bg);
-  border-radius: 0.25rem;
-  padding: 0.04em 0.18em;
+.lj-live-cm-host .cm-md-task-wrap {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  margin-right: 0.35em;
 }
 
-.lj-src-task-checked-mark {
-  font-family: var(--font-mono);
-  font-size: 0.88em;
-  color: #059669;
-  background-color: var(--lj-src-image-bg);
-  border-radius: 0.25rem;
-  padding: 0.04em 0.18em;
+.lj-live-cm-host .cm-md-task-checkbox {
+  width: 0.96em;
+  height: 0.96em;
+  cursor: pointer;
+  accent-color: var(--lj-accent);
+  vertical-align: middle;
 }
 
-html[data-theme='dark'] .lj-src-task-checked-mark {
-  color: #6ee7b7;
-}
-
-.lj-src-task-checked-text {
+.lj-live-cm-host .cm-md-task-done {
   text-decoration: line-through;
-  text-decoration-color: var(--lj-text-subtle);
   color: var(--lj-text-subtle);
 }
 
-/* Links, wikilinks & images */
-.lj-src-link-text {
-  color: var(--lj-src-link);
+/* Wiki links & external links */
+.lj-live-cm-host .cm-md-wikilink {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  color: #2563eb;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  padding: 0.01rem 0.42rem;
+  border-radius: 0.375rem;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.lj-live-cm-host .cm-md-wikilink:hover {
+  background: #dbeafe;
+  border-color: #93c5fd;
+}
+
+html[data-theme='dark'] .lj-live-cm-host .cm-md-wikilink {
+  color: var(--lj-accent);
+  background: var(--lj-accent-soft);
+  border-color: rgba(110, 160, 255, 0.32);
+}
+
+html[data-theme='dark'] .lj-live-cm-host .cm-md-wikilink:hover {
+  background: rgba(110, 160, 255, 0.24);
+  border-color: rgba(141, 180, 255, 0.55);
+  color: #dbeafe;
+}
+
+.lj-live-cm-host .cm-md-wikilink-inline {
+  color: #2563eb;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  padding: 0.01rem 0.34rem;
+  border-radius: 0.32rem;
+  font-weight: 500;
+  cursor: text;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.lj-live-cm-host .cm-md-wikilink-inline:hover {
+  background: #dbeafe;
+  border-color: #93c5fd;
+}
+
+html[data-theme='dark'] .lj-live-cm-host .cm-md-wikilink-inline {
+  color: var(--lj-accent);
+  background: var(--lj-accent-soft);
+  border-color: rgba(110, 160, 255, 0.32);
+}
+
+html[data-theme='dark'] .lj-live-cm-host .cm-md-wikilink-inline:hover {
+  background: rgba(110, 160, 255, 0.24);
+  border-color: rgba(141, 180, 255, 0.55);
+  color: #dbeafe;
+}
+
+.lj-live-cm-host .cm-md-wikilink-raw {
+  color: var(--lj-accent);
+  background: var(--lj-accent-soft);
+  border-radius: 0.25rem;
+  padding: 0 0.15rem;
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.lj-live-cm-host .cm-md-link {
+  color: var(--lj-accent);
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+.lj-live-cm-host.lj-mod-key-pressed .cm-md-link,
+.lj-live-cm-host.lj-mod-key-pressed .cm-md-wikilink,
+.lj-live-cm-host.lj-mod-key-pressed .cm-md-wikilink-inline,
+.lj-live-cm-host.lj-mod-key-pressed .cm-md-wikilink-raw {
+  cursor: pointer !important;
+  text-decoration-thickness: 2px;
+}
+
+/* Horizontal rule: keep `---` source visible with subtle spanning divider line */
+.lj-live-cm-host .cm-md-hr-line {
+  position: relative;
+  padding-block: 0.25em;
+  background-image: linear-gradient(var(--lj-border-strong), var(--lj-border-strong));
+  background-size: 100% 1px;
+  background-repeat: no-repeat;
+  background-position: left center;
+}
+
+.lj-live-cm-host .cm-md-hr-line .cm-md-syntax {
+  background-color: var(--lj-surface);
+  padding-right: 0.45rem;
+  opacity: 0.8;
+}
+
+.lj-live-cm-host .cm-md-hr {
+  display: inline-block;
+  width: 100%;
+  height: 1px;
+  vertical-align: middle;
+  margin: 0.55em 0;
+  background-color: var(--lj-border-strong);
+}
+
+/* Inline image preview cards */
+.lj-live-cm-host .cm-md-image-src {
+  color: var(--lj-text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+}
+
+.lj-live-cm-host .cm-md-image-alt {
+  color: var(--lj-accent);
+  font-weight: 500;
+}
+
+.lj-live-cm-host .cm-md-image-card {
+  display: block;
+  margin: 0.35rem 0 0.6rem;
+  padding: 0.45rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--lj-border);
+  background: var(--lj-surface-2);
+  cursor: pointer;
+  transition: border-color 140ms ease;
+}
+
+.lj-live-cm-host .cm-md-image-card:hover {
+  border-color: var(--lj-border-strong);
+}
+
+.lj-live-cm-host .cm-md-image-card-live {
+  border-style: dashed;
+  cursor: default;
+}
+
+.lj-live-cm-host .cm-md-image-el {
+  display: block;
+  max-width: 100%;
+  max-height: 360px;
+  border-radius: 0.375rem;
+  object-fit: contain;
+}
+
+.lj-live-cm-host .cm-md-image-caption {
+  margin-top: 0.3rem;
+  font-size: 0.78em;
+  color: var(--lj-text-muted);
+}
+
+.lj-live-cm-host .cm-md-image-fallback {
+  padding: 0.5rem 0.65rem;
+  font-size: 0.82em;
+  color: var(--lj-text-muted);
+  font-family: var(--font-mono);
+}
+
+/* GFM Tables */
+.lj-live-cm-host .cm-md-table-wrap {
+  margin: 0.35rem 0 0.65rem;
+  overflow-x: auto;
+  border-radius: 0.5rem;
+  border: 1px solid var(--lj-border);
+  background: var(--lj-surface);
   cursor: pointer;
 }
 
-.lj-src-link-url {
-  color: var(--lj-src-link-url);
+.lj-live-cm-host .cm-md-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.9em;
+}
+
+.lj-live-cm-host .cm-md-table th,
+.lj-live-cm-host .cm-md-table td {
+  border: 1px solid var(--lj-border);
+  padding: 0.42em 0.65em;
+  vertical-align: top;
+}
+
+.lj-live-cm-host .cm-md-table th {
+  background: var(--lj-surface-2);
+  color: var(--lj-text);
+  font-weight: 600;
+}
+
+html[data-theme='dark'] .lj-live-cm-host .cm-md-table th {
+  background: var(--lj-surface-3);
+}
+
+.lj-live-cm-host .cm-md-table code {
+  background: var(--lj-surface-3);
+  color: var(--lj-text);
+  padding: 0.08em 0.3em;
+  border-radius: 0.25rem;
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+}
+
+.lj-live-cm-host .cm-md-table mark {
+  background: #fef08a;
+  color: #713f12;
+  padding: 0.04em 0.22em;
+  border-radius: 0.2rem;
+}
+
+html[data-theme='dark'] .lj-live-cm-host .cm-md-table mark {
+  background: rgba(245, 158, 11, 0.28);
+  color: #fde68a;
+}
+
+.lj-live-cm-host .cm-md-table-src-header {
   font-family: var(--font-mono);
   font-size: 0.86em;
+  font-weight: 600;
+  background: var(--lj-surface-3);
+  color: var(--lj-text);
+  border-top-left-radius: 0.35rem;
+  border-top-right-radius: 0.35rem;
 }
 
-.lj-src-wikilink {
-  color: var(--lj-src-wikilink-fg);
-  background-color: var(--lj-src-wikilink-bg);
-  border-radius: 0.25rem;
-  padding: 0.04em 0.2em;
-  font-weight: 500;
-  cursor: pointer;
+.lj-live-cm-host .cm-md-table-src-row,
+.lj-live-cm-host .cm-md-table-src-sep {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  background: var(--lj-surface-2);
 }
 
-.lj-src-wikilink-target {
-  opacity: 0.72;
-  font-weight: 400;
+.lj-live-cm-host .cm-md-table-pipe {
+  color: var(--lj-accent);
+  font-weight: 600;
 }
 
-.lj-src-image-alt {
-  color: var(--lj-src-image-fg);
-  background-color: var(--lj-src-image-bg);
-  border-radius: 0.25rem;
-  padding: 0.04em 0.22em;
-  font-weight: 500;
+/* Split source editor compact bottom status bar */
+.lj-split-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.3rem 0.75rem;
+  border-top: 1px solid var(--lj-border);
+  background-color: var(--lj-surface-2);
+  color: var(--lj-text-muted);
+  font-size: 11px;
 }
 
 /* Sticky formatting toolbar top-edge mask prevents scrolled text peeking above p-4 container */
@@ -1295,50 +1535,6 @@ html[data-theme='dark'] .lj-src-task-checked-mark {
 
 html[data-theme='dark'] .lj-editor-sticky-toolbar-fullscreen::before {
   background-color: var(--lj-canvas);
-}
-
-/* Horizontal rule (keep block flow so ProseMirror caret stays rock-solid) */
-.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-hr {
-  position: relative;
-  padding-top: 0.45em;
-  padding-bottom: 0.45em;
-  background-image: linear-gradient(var(--lj-src-hr-border), var(--lj-src-hr-border));
-  background-repeat: no-repeat;
-  background-size: calc(100% - 3.6em) 1px;
-  background-position: 3.1em center;
-}
-
-.lj-src-hr-mark {
-  color: var(--lj-src-syntax);
-  font-family: var(--font-mono);
-  font-size: 0.82em;
-  padding-right: 0.4em;
-}
-
-/* GFM tables */
-.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-table-header {
-  font-family: var(--font-mono);
-  font-size: 0.86em;
-  font-weight: 600;
-  background-color: var(--lj-src-table-header-bg);
-  border-top-left-radius: 0.35rem;
-  border-top-right-radius: 0.35rem;
-}
-
-.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-table-sep {
-  font-family: var(--font-mono);
-  font-size: 0.82em;
-  color: var(--lj-src-syntax);
-  background-color: var(--lj-src-table-header-bg);
-}
-
-.ProseMirror.lj-md-source-editor > .lj-src-line.lj-src-table-row {
-  font-family: var(--font-mono);
-  font-size: 0.86em;
-}
-
-.lj-src-table-pipe {
-  color: var(--lj-src-table-pipe);
 }
 
 /* Quick Open match highlights, input reset & subtle badges */

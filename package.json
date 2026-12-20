@@ -1,6 +1,6 @@
 {
   "name": "crystal-md",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "private": true,
   "description": "CrystalMD - 跨平台本地 Markdown 编辑器与知识库管理工具",
   "type": "module",
@@ -20,6 +20,13 @@
     "dist": "npm run build && electron-builder"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "@lezer/highlight": "^1.2.5",
+    "@lezer/markdown": "^1.8.3",
     "@tiptap/extension-highlight": "^2.27.3",
     "@tiptap/extension-image": "^2.27.3",
     "@tiptap/extension-link": "^2.27.3",
@@ -72,9 +79,22 @@
     "afterPack": "scripts/after-pack-mac.mjs",
     "dmg": {
       "contents": [
-        { "x": 140, "y": 190 },
-        { "x": 400, "y": 190, "type": "link", "path": "/Applications" },
-        { "x": 270, "y": 330, "type": "file", "path": "build/首次安装说明.txt" }
+        {
+          "x": 140,
+          "y": 190
+        },
+        {
+          "x": 400,
+          "y": 190,
+          "type": "link",
+          "path": "/Applications"
+        },
+        {
+          "x": 270,
+          "y": 330,
+          "type": "file",
+          "path": "build/首次安装说明.txt"
+        }
       ]
     },
     "fileAssociations": [

@@ -118,7 +118,7 @@ export const App: React.FC = () => {
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
   const [quickSearchInitialQuery, setQuickSearchInitialQuery] = useState('');
 
-  const [appVersion, setAppVersion] = useState('1.0.5');
+  const [appVersion, setAppVersion] = useState('1.0.6');
   const [customUpdateServerUrl, setCustomUpdateServerUrl] = useState('');
   const [autoCheckUpdates, setAutoCheckUpdates] = useState(true);
   const [customUpdatePublicKey, setCustomUpdatePublicKey] = useState('');

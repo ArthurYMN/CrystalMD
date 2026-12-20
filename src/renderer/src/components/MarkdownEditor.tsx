@@ -77,22 +77,21 @@ import {
   getZoomOptions,
   stepZoom,
 } from '../utils/zoom.js';
-import { formatShortcut, type MarkdownShortcutAction } from '../utils/shortcuts.js';
-import {
-  detectSourceFormatState,
-  insertBlockText,
-  setLineHeading,
-  toggleInlineWrap,
-  toggleLinePrefix,
-  type SourceLinkMatch,
-} from '../utils/markdownSource.js';
+import { formatShortcut } from '../utils/shortcuts.js';
+import type {
+  ActiveMarkdownFormats,
+  CursorPosition,
+  HeadingLevelValue,
+  MarkdownLinkTarget,
+} from '../utils/markdownSourceTools.js';
 import { FloatingTooltip } from './FloatingTooltip.js';
 import {
-  MarkdownSourceEditor,
-  type MarkdownSourceEditorHandle,
-  type SourceLineMetric,
-  type SourceSelectionInfo,
-} from './MarkdownSourceEditor.js';
+  EMPTY_ACTIVE_FORMATS,
+  INITIAL_CURSOR_POSITION,
+  LiveMarkdownSourceEditor,
+  type LiveMarkdownHistoryState,
+  type LiveMarkdownSourceEditorHandle,
+} from './LiveMarkdownSourceEditor.js';
 import { ResizeHandle } from './ResizeHandle.js';
 import {
   OutlineCollapseIcon,
@@ -313,21 +312,19 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
   const editorScrollRef = useRef<HTMLDivElement>(null);
   const editorContainerRef = useRef<HTMLDivElement>(null);
   const wysiwygGutterRef = useRef<HTMLDivElement>(null);
-  const sourceEditorRef = useRef<MarkdownSourceEditorHandle>(null);
+  const liveSourceRef = useRef<LiveMarkdownSourceEditorHandle>(null);
   const previewContainerRef = useRef<HTMLDivElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const exportWrapRef = useRef<HTMLDivElement>(null);
   const onAdjustZoomByWheelRef = useRef(onAdjustZoomByWheel);
   onAdjustZoomByWheelRef.current = onAdjustZoomByWheel;
 
-  const [splitLineMetrics, setSplitLineMetrics] = useState<SourceLineMetric[]>([]);
-  const [splitSelection, setSplitSelection] = useState<SourceSelectionInfo>({
-    start: 0,
-    end: 0,
-    lineIndex: 0,
-    col: 1,
+  const [splitFormats, setSplitFormats] = useState<ActiveMarkdownFormats>(EMPTY_ACTIVE_FORMATS);
+  const [splitCursor, setSplitCursor] = useState<CursorPosition>(INITIAL_CURSOR_POSITION);
+  const [splitHistoryState, setSplitHistoryState] = useState<LiveMarkdownHistoryState>({
+    canUndo: false,
+    canRedo: false,
   });
-  const [splitHistoryState, setSplitHistoryState] = useState({ canUndo: false, canRedo: false });
   const wysiwygBlocksRef = useRef<HTMLElement[]>([]);
   const [wysiwygMarkers, setWysiwygMarkers] = useState<Array<{ line: number; top: number; height: number }>>([]);
   const [activeWysiwygLine, setActiveWysiwygLine] = useState<number | null>(null);
@@ -417,9 +414,9 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     setCollapsedOutlineKeys(new Set());
     setActiveOutlineIndex(null);
     hydratedKeyRef.current = null;
-    setSplitSelection({ start: 0, end: 0, lineIndex: 0, col: 1 });
+    setSplitFormats(EMPTY_ACTIVE_FORMATS);
+    setSplitCursor(INITIAL_CURSOR_POSITION);
     setSplitHistoryState({ canUndo: false, canRedo: false });
-    setSplitLineMetrics([]);
   }, [doc.tabId]);
 
   useEffect(() => {
@@ -653,7 +650,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
   function insertImageToken(relPath: string, absPath: string, alt: string) {
     const mdToken = `![${alt}](${relPath})`;
     if (mode === 'split') {
-      insertAtTextareaCursor(`\n${mdToken}\n`);
+      if (liveSourceRef.current) {
+        liveSourceRef.current.insertText(`\n${mdToken}\n`);
+      } else {
+        onContentChange(`${doc.content}${doc.content.endsWith('\n') || !doc.content ? '' : '\n'}\n${mdToken}\n`);
+      }
     } else if (editor) {
       const displayUrl = toLocalAssetUrl(relPath, doc.filePath) || `crystal-asset://local?path=${encodeURIComponent(absPath)}`;
       editor
@@ -674,7 +675,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       return;
     }
     if (mode === 'split') {
-      sourceEditorRef.current?.undo();
+      liveSourceRef.current?.undo();
     }
   }, [mode, editor]);
 
@@ -684,7 +685,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       return;
     }
     if (mode === 'split') {
-      sourceEditorRef.current?.redo();
+      liveSourceRef.current?.redo();
     }
   }, [mode, editor]);
 
@@ -697,114 +698,28 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       ? Boolean(editor?.can().redo())
       : mode === 'split' && splitHistoryState.canRedo;
 
-  function insertAtTextareaCursor(text: string) {
-    const src = sourceEditorRef.current;
-    if (!src) {
-      onContentChange(`${doc.content}${doc.content.endsWith('\n') || !doc.content ? '' : '\n'}${text}`);
-      return;
-    }
-    const { start, end } = src.getSelectionOffsets();
-    const content = latestContentRef.current;
-    const nextValue = content.slice(0, start) + text + content.slice(end);
-    const pos = start + text.length;
-    src.replaceContent(nextValue, pos, pos);
-  }
-
-  function applyMarkdownFormat(opts: {
-    prefix?: string;
-    suffix?: string;
-    lineKind?: 'bullet' | 'ordered' | 'task' | 'quote';
-    blockText?: string;
-    placeholder?: string;
-  }) {
-    const src = sourceEditorRef.current;
-    if (!src) return;
-    const content = latestContentRef.current;
-    const { start, end } = src.getSelectionOffsets();
-
-    if (opts.blockText) {
-      const edit = insertBlockText(content, start, end, opts.blockText);
-      src.replaceContent(edit.content, edit.start, edit.end);
-      return;
-    }
-    if (opts.lineKind) {
-      const edit = toggleLinePrefix(content, start, end, opts.lineKind);
-      src.replaceContent(edit.content, edit.start, edit.end);
-      return;
-    }
-    const edit = toggleInlineWrap(
-      content,
-      start,
-      end,
-      opts.prefix ?? '',
-      opts.suffix ?? '',
-      opts.placeholder ?? '文本'
-    );
-    src.replaceContent(edit.content, edit.start, edit.end);
-  }
-
-  function handleSourceShortcutAction(action: MarkdownShortcutAction) {
-    switch (action.type) {
-      case 'bold':
-        applyMarkdownFormat({ prefix: '**', suffix: '**', placeholder: '加粗文本' });
-        break;
-      case 'italic':
-        applyMarkdownFormat({ prefix: '*', suffix: '*', placeholder: '斜体文本' });
-        break;
-      case 'strike':
-        applyMarkdownFormat({ prefix: '~~', suffix: '~~', placeholder: '删除文本' });
-        break;
-      case 'highlight':
-        applyMarkdownFormat({ prefix: '==', suffix: '==', placeholder: '高亮内容' });
-        break;
-      case 'code':
-        applyMarkdownFormat({ prefix: '`', suffix: '`', placeholder: 'code' });
-        break;
-      case 'bulletList':
-        applyMarkdownFormat({ lineKind: 'bullet' });
-        break;
-      case 'orderedList':
-        applyMarkdownFormat({ lineKind: 'ordered' });
-        break;
-      case 'taskList':
-        applyMarkdownFormat({ lineKind: 'task' });
-        break;
-      case 'blockquote':
-        applyMarkdownFormat({ lineKind: 'quote' });
-        break;
-      case 'codeBlock':
-        applyMarkdownFormat({ prefix: '```\n', suffix: '\n```', placeholder: '// 代码内容' });
-        break;
-      case 'table':
-        applyMarkdownFormat({
-          blockText: '| 列1 | 列2 | 列3 |\n| --- | --- | --- |\n| 内容 | 内容 | 内容 |',
-        });
-        break;
-      case 'hr':
-        applyMarkdownFormat({ blockText: '---' });
-        break;
-      case 'image':
-        imageInputRef.current?.click();
-        break;
-      case 'heading':
-        handleHeadingSelect(action.level === 0 ? 'p' : `h${action.level}`, true);
-        break;
-    }
-  }
-
-  function handleSourceOpenLink(link: SourceLinkMatch) {
-    if (link.kind === 'url') {
-      void window.crystalAPI.openExternal(link.target);
-    } else {
-      onSelectWikiLink(link.target);
-    }
-  }
+  const handleSplitStatusChange = useCallback(
+    (status: {
+      formats: ActiveMarkdownFormats;
+      cursor: CursorPosition;
+      history: LiveMarkdownHistoryState;
+    }) => {
+      setSplitFormats(status.formats);
+      setSplitCursor(status.cursor);
+      setSplitHistoryState(status.history);
+    },
+    []
+  );
 
   function insertWikiLink(targetTitle: string) {
     if (!targetTitle) return;
     const token = `[[${targetTitle}]]`;
     if (mode === 'split') {
-      insertAtTextareaCursor(` ${token} `);
+      if (liveSourceRef.current) {
+        liveSourceRef.current.insertText(` ${token} `);
+      } else {
+        onContentChange(`${doc.content} ${token}`);
+      }
     } else if (mode === 'wysiwyg' && editor) {
       editor
         .chain()
@@ -886,18 +801,36 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       scrollPreviewContainerToHeading(previewContainerRef.current, item.index);
       return;
     }
-    const src = sourceEditorRef.current;
-    if (src && item.lineIndex !== undefined && item.charOffset !== undefined) {
-      src.setSelectionOffsets(item.charOffset, item.charOffset, false);
-      src.scrollToLine(item.lineIndex, true);
+    const src = liveSourceRef.current;
+    if (src) {
+      if (item.charOffset !== undefined) {
+        src.jumpToOffset(item.charOffset);
+      } else if (item.lineIndex !== undefined) {
+        src.jumpToLine(item.lineIndex + 1);
+      }
     }
     if (!previewCollapsed) {
       scrollPreviewContainerToHeading(previewContainerRef.current, item.index);
     }
   }
 
-  const splitLines = useMemo(() => doc.content.split('\n'), [doc.content]);
-  const splitDigitCount = Math.max(2, String(splitLines.length).length);
+  const handleSplitNavigateLink = useCallback(
+    (target: MarkdownLinkTarget) => {
+      if (target.kind === 'external') {
+        void window.crystalAPI.openExternal(target.target);
+        return;
+      }
+      if (target.kind === 'anchor') {
+        const needle = decodeURIComponent(target.target).trim().toLowerCase();
+        const match = outlineItems.find((h) => h.text.trim().toLowerCase() === needle);
+        if (match) handleJumpToHeading(match);
+        return;
+      }
+      onSelectWikiLink(target.target);
+    },
+    [outlineItems, onSelectWikiLink, mode, previewCollapsed]
+  );
+
   const wysiwygDigitCount = Math.max(2, String(Math.max(1, wysiwygMarkers.length)).length);
 
   const syncWysiwygGutter = useCallback(() => {
@@ -972,17 +905,6 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     return () => ro.disconnect();
   }, [showLineNumbers, mode, editor, syncWysiwygGutter]);
 
-  function handleSplitGutterClick(lineIdx: number) {
-    const src = sourceEditorRef.current;
-    if (!src) return;
-    const lines = latestContentRef.current.split('\n');
-    let offset = 0;
-    for (let i = 0; i < Math.min(lineIdx, lines.length); i++) {
-      offset += lines[i].length + 1;
-    }
-    src.setSelectionOffsets(offset, offset, false);
-  }
-
   function handleWysiwygGutterClick(lineNum: number) {
     if (!editor || editor.isDestroyed) return;
     const blockEl = wysiwygBlocksRef.current[lineNum - 1];
@@ -1001,17 +923,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     (lineNumber: number) => {
       const targetLine = Math.max(1, Math.floor(lineNumber));
       if (mode === 'split') {
-        const src = sourceEditorRef.current;
-        const lines = latestContentRef.current.split('\n');
-        const idx = Math.max(0, Math.min(lines.length - 1, targetLine - 1));
-        let offset = 0;
-        for (let i = 0; i < idx; i++) {
-          offset += lines[i].length + 1;
-        }
-        if (src) {
-          src.setSelectionOffsets(offset, offset, false);
-          src.scrollToLine(idx, true);
-        }
+        liveSourceRef.current?.jumpToLine(targetLine);
         return;
       }
 
@@ -1072,33 +984,20 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     [handleUndo, handleRedo, jumpToLine, jumpToHeadingIndex]
   );
 
-  const splitFormatState = useMemo(
-    () =>
-      mode === 'split'
-        ? detectSourceFormatState(doc.content, splitSelection.start, splitSelection.end)
-        : null,
-    [mode, doc.content, splitSelection.start, splitSelection.end]
-  );
-
   const currentHeadingValue = useMemo(() => {
     if (mode === 'split') {
-      return splitFormatState?.heading ?? 'p';
+      return splitFormats.heading;
     }
     if (mode !== 'wysiwyg' || !editor) return 'p';
     for (const lvl of [1, 2, 3, 4, 5, 6] as const) {
       if (editor.isActive('heading', { level: lvl })) return `h${lvl}`;
     }
     return 'p';
-  }, [mode, editor, editor?.state.selection, splitFormatState]);
+  }, [mode, editor, editor?.state.selection, splitFormats.heading]);
 
-  function handleHeadingSelect(val: string, toggleIfSame = false) {
+  function handleHeadingSelect(val: string) {
     if (mode === 'split') {
-      const src = sourceEditorRef.current;
-      if (!src) return;
-      const { start, end } = src.getSelectionOffsets();
-      const lvl = val === 'p' ? 0 : (Number(val.replace('h', '')) as 1 | 2 | 3 | 4 | 5 | 6) || 1;
-      const edit = setLineHeading(latestContentRef.current, start, end, lvl, toggleIfSame);
-      src.replaceContent(edit.content, edit.start, edit.end);
+      liveSourceRef.current?.setHeading(val as HeadingLevelValue);
       return;
     }
     if (mode === 'wysiwyg' && editor) {
@@ -1392,11 +1291,6 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                {mode === 'split' && (
-                  <span className="text-[11px] text-gray-400 tabular-nums">
-                    行 {splitSelection.lineIndex + 1}, 列 {splitSelection.col}
-                  </span>
-                )}
                 <span className="text-[11px] text-gray-400 tabular-nums">
                   {stats.words} 词 · {stats.chars} 字
                 </span>
@@ -1649,11 +1543,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                     active:
                       mode === 'wysiwyg'
                         ? Boolean(editor?.isActive('bold'))
-                        : Boolean(splitFormatState?.bold),
+                        : splitFormats.bold,
                     onClick: () =>
                       mode === 'wysiwyg'
                         ? editor?.chain().focus().toggleBold().run()
-                        : applyMarkdownFormat({ prefix: '**', suffix: '**', placeholder: '加粗文本' }),
+                        : liveSourceRef.current?.toggleInline('**', '加粗文本'),
                   },
                   {
                     label: '斜体 (*文本*)',
@@ -1662,11 +1556,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                     active:
                       mode === 'wysiwyg'
                         ? Boolean(editor?.isActive('italic'))
-                        : Boolean(splitFormatState?.italic),
+                        : splitFormats.italic,
                     onClick: () =>
                       mode === 'wysiwyg'
                         ? editor?.chain().focus().toggleItalic().run()
-                        : applyMarkdownFormat({ prefix: '*', suffix: '*', placeholder: '斜体文本' }),
+                        : liveSourceRef.current?.toggleInline('*', '斜体文本'),
                   },
                   {
                     label: '删除线 (~~文本~~)',
@@ -1675,11 +1569,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                     active:
                       mode === 'wysiwyg'
                         ? Boolean(editor?.isActive('strike'))
-                        : Boolean(splitFormatState?.strike),
+                        : splitFormats.strike,
                     onClick: () =>
                       mode === 'wysiwyg'
                         ? editor?.chain().focus().toggleStrike().run()
-                        : applyMarkdownFormat({ prefix: '~~', suffix: '~~', placeholder: '删除文本' }),
+                        : liveSourceRef.current?.toggleInline('~~', '删除文本'),
                   },
                   {
                     label: '高亮显示 (==文本==)',
@@ -1688,11 +1582,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                     active:
                       mode === 'wysiwyg'
                         ? Boolean(editor?.isActive('highlight'))
-                        : Boolean(splitFormatState?.highlight),
+                        : splitFormats.highlight,
                     onClick: () =>
                       mode === 'wysiwyg'
                         ? editor?.chain().focus().toggleHighlight().run()
-                        : applyMarkdownFormat({ prefix: '==', suffix: '==', placeholder: '高亮内容' }),
+                        : liveSourceRef.current?.toggleInline('==', '高亮内容'),
                   },
                   {
                     label: '行内代码 (`code`)',
@@ -1701,11 +1595,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                     active:
                       mode === 'wysiwyg'
                         ? Boolean(editor?.isActive('code'))
-                        : Boolean(splitFormatState?.code),
+                        : splitFormats.code,
                     onClick: () =>
                       mode === 'wysiwyg'
                         ? editor?.chain().focus().toggleCode().run()
-                        : applyMarkdownFormat({ prefix: '`', suffix: '`', placeholder: 'code' }),
+                        : liveSourceRef.current?.toggleInline('`', 'code'),
                   },
                 ].map((btn) => (
                   <FloatingTooltip key={btn.label} label={btn.label} shortcut={btn.shortcut} placement="top">
@@ -1733,11 +1627,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                     active:
                       mode === 'wysiwyg'
                         ? Boolean(editor?.isActive('bulletList'))
-                        : Boolean(splitFormatState?.bulletList),
+                        : splitFormats.bulletList,
                     onClick: () =>
                       mode === 'wysiwyg'
                         ? editor?.chain().focus().toggleBulletList().run()
-                        : applyMarkdownFormat({ lineKind: 'bullet' }),
+                        : liveSourceRef.current?.toggleLinePrefix('bullet'),
                   },
                   {
                     label: '有序列表 (1. )',
@@ -1746,11 +1640,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                     active:
                       mode === 'wysiwyg'
                         ? Boolean(editor?.isActive('orderedList'))
-                        : Boolean(splitFormatState?.orderedList),
+                        : splitFormats.orderedList,
                     onClick: () =>
                       mode === 'wysiwyg'
                         ? editor?.chain().focus().toggleOrderedList().run()
-                        : applyMarkdownFormat({ lineKind: 'ordered' }),
+                        : liveSourceRef.current?.toggleLinePrefix('ordered'),
                   },
                   {
                     label: '待办列表 (- [ ] )',
@@ -1759,11 +1653,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                     active:
                       mode === 'wysiwyg'
                         ? Boolean(editor?.isActive('taskList'))
-                        : Boolean(splitFormatState?.taskList),
+                        : splitFormats.taskList,
                     onClick: () =>
                       mode === 'wysiwyg'
                         ? editor?.chain().focus().toggleTaskList().run()
-                        : applyMarkdownFormat({ lineKind: 'task' }),
+                        : liveSourceRef.current?.toggleLinePrefix('task'),
                   },
                   {
                     label: '引用块 (> )',
@@ -1772,11 +1666,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                     active:
                       mode === 'wysiwyg'
                         ? Boolean(editor?.isActive('blockquote'))
-                        : Boolean(splitFormatState?.blockquote),
+                        : splitFormats.blockquote,
                     onClick: () =>
                       mode === 'wysiwyg'
                         ? editor?.chain().focus().toggleBlockquote().run()
-                        : applyMarkdownFormat({ lineKind: 'quote' }),
+                        : liveSourceRef.current?.toggleLinePrefix('quote'),
                   },
                   {
                     label: '代码块 (```)',
@@ -1785,23 +1679,26 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                     active:
                       mode === 'wysiwyg'
                         ? Boolean(editor?.isActive('codeBlock'))
-                        : Boolean(splitFormatState?.codeBlock),
+                        : splitFormats.codeBlock,
                     onClick: () =>
                       mode === 'wysiwyg'
                         ? editor?.chain().focus().toggleCodeBlock().run()
-                        : applyMarkdownFormat({ prefix: '```\n', suffix: '\n```', placeholder: '// 代码内容' }),
+                        : liveSourceRef.current?.toggleCodeBlock('// 代码内容'),
                   },
                   {
                     label: '插入表格',
                     shortcut: formatShortcut(isMac, 'Mod+Alt+T'),
                     icon: <TableIcon className="h-3.5 w-3.5" />,
-                    active: mode === 'wysiwyg' && Boolean(editor?.isActive('table')),
+                    active:
+                      mode === 'wysiwyg'
+                        ? Boolean(editor?.isActive('table'))
+                        : splitFormats.table,
                     onClick: () =>
                       mode === 'wysiwyg'
                         ? editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
-                        : applyMarkdownFormat({
-                            blockText: '| 列1 | 列2 | 列3 |\n| --- | --- | --- |\n| 内容 | 内容 | 内容 |',
-                          }),
+                        : liveSourceRef.current?.insertBlock(
+                            '| 列1 | 列2 | 列3 |\n| --- | --- | --- |\n| 内容 | 内容 | 内容 |'
+                          ),
                   },
                   {
                     label: '分割线 (---)',
@@ -1811,7 +1708,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                     onClick: () =>
                       mode === 'wysiwyg'
                         ? editor?.chain().focus().setHorizontalRule().run()
-                        : applyMarkdownFormat({ blockText: '---' }),
+                        : liveSourceRef.current?.insertBlock('---'),
                   },
                 ].map((btn) => (
                   <FloatingTooltip key={btn.label} label={btn.label} shortcut={btn.shortcut} placement="top">
@@ -1993,67 +1890,45 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
 
               {mode === 'split' && (
                 <div className={`grid grid-cols-1 items-start gap-3 ${previewCollapsed ? '' : 'md:grid-cols-2'}`}>
-                  <div className="lj-split-editor-shell relative">
-                    {showLineNumbers && (
-                      <div
-                        aria-hidden="true"
-                        style={{
-                          minWidth: `${splitDigitCount * 0.65 + 1.15}rem`,
-                          fontSize: 'calc(0.72rem * var(--crystal-zoom, 1))',
-                        }}
-                        className="lj-editor-gutter relative"
-                      >
-                        {splitLines.map((_, idx) => {
-                          const metric = splitLineMetrics[idx];
-                          const isActive = splitSelection.lineIndex === idx;
-                          return (
-                            <button
-                              key={idx}
-                              type="button"
-                              tabIndex={-1}
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => handleSplitGutterClick(idx)}
-                              style={
-                                metric
-                                  ? {
-                                      position: 'absolute',
-                                      left: 0,
-                                      right: 0,
-                                      top: `${metric.top}px`,
-                                      height: `${metric.height}px`,
-                                      paddingTop: `${Math.max(0, metric.labelOffsetTop)}px`,
-                                      lineHeight: 0,
-                                    }
-                                  : {
-                                      display: 'none',
-                                    }
-                              }
-                              className={`lj-editor-gutter-btn ${
-                                isActive ? 'lj-editor-gutter-active' : ''
-                              }`}
-                            >
-                              {idx + 1}
-                            </button>
-                          );
-                        })}
+                  <div className="lj-split-editor-shell flex-col">
+                    <LiveMarkdownSourceEditor
+                      ref={liveSourceRef}
+                      docKey={doc.tabId}
+                      docFilePath={doc.filePath}
+                      value={doc.content}
+                      canEdit
+                      showLineNumbers={showLineNumbers}
+                      isFullscreen={isFullscreen}
+                      editorZoom={editorZoom}
+                      previewCollapsed={previewCollapsed}
+                      isMacPlatform={isMac}
+                      onChange={(nextMd) => onContentChangeRef.current(nextMd)}
+                      onStatusChange={handleSplitStatusChange}
+                      onNavigateLink={handleSplitNavigateLink}
+                      onUploadImage={(file) => void saveAndInsertLocalImage(file)}
+                      onTriggerImagePicker={() => imageInputRef.current?.click()}
+                      onRequestSave={() => void (doc.filePath ? onSave() : onSaveAs())}
+                    />
+                    <div className="lj-split-status-bar">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono tabular-nums">
+                          行 {splitCursor.line}, 列 {splitCursor.col}
+                        </span>
+                        <span className="opacity-40">·</span>
+                        <span className="font-mono tabular-nums">共 {splitCursor.totalLines} 行</span>
+                        {splitCursor.selectedChars > 0 && (
+                          <>
+                            <span className="opacity-40">·</span>
+                            <span className="font-mono tabular-nums text-blue-600">
+                              已选 {splitCursor.selectedChars} 字
+                              {splitCursor.selectedLines > 1 ? `（${splitCursor.selectedLines} 行）` : ''}
+                            </span>
+                          </>
+                        )}
                       </div>
-                    )}
-                    <div className="lj-md-split-pane">
-                      <MarkdownSourceEditor
-                        ref={sourceEditorRef}
-                        tabId={doc.tabId}
-                        value={doc.content}
-                        isMac={isMac}
-                        isFullscreen={isFullscreen}
-                        editorZoom={editorZoom}
-                        onChange={(nextMd) => onContentChangeRef.current(nextMd)}
-                        onSelectionChange={setSplitSelection}
-                        onHistoryChange={setSplitHistoryState}
-                        onLineMetricsChange={setSplitLineMetrics}
-                        onShortcutAction={handleSourceShortcutAction}
-                        onPasteImage={(file) => void saveAndInsertLocalImage(file)}
-                        onOpenLink={handleSourceOpenLink}
-                      />
+                      <span className="hidden text-[10px] sm:inline">
+                        原地实时渲染 · {isMac ? '⌘' : 'Ctrl'}+点击 跳转链接/双链
+                      </span>
                     </div>
                   </div>
                   {!previewCollapsed && (

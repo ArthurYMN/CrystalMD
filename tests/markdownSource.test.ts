@@ -1,191 +1,197 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  analyzeMarkdownSource,
-  computeEnterContinuation,
-  computeTabIndent,
-  detectSourceFormatState,
-  findLinkAtOffset,
-  insertBlockText,
-  pmPosToRawOffset,
-  rawOffsetToPmPos,
-  setLineHeading,
-  toggleInlineWrap,
+  continueMarkdownListOnEnter,
+  detectActiveMarkdownFormats,
+  findLinkTargetAtOffset,
+  getCursorPosition,
+  indentMarkdownLines,
+  insertBlockSnippet,
+  isGfmTableSeparatorLine,
+  isSafeImageUrl,
+  isSafeLinkUrl,
+  parseGfmTableBlock,
+  renderSafeInlineMarkdownHtml,
+  setHeadingLevel,
+  splitGfmTableRow,
+  toggleCodeBlock,
+  toggleInlineFormat,
   toggleLinePrefix,
-} from '../src/renderer/src/utils/markdownSource.js';
+} from '../src/renderer/src/utils/markdownSourceTools.js';
 
-test('analyzeMarkdownSource classifies ATX headings H1-H6, empty heading, and ignores #tag', () => {
-  const lines = [
-    '# 一级标题',
-    '## 二级标题 **加粗**',
-    '###### 六级标题',
-    '# ',
-    '#tag不是标题',
-    '普通段落',
-  ];
-  const res = analyzeMarkdownSource(lines);
-  assert.equal(res[0].headingLevel, 1);
-  assert.match(res[0].blockClass, /lj-src-h1/);
-  assert.ok(res[0].tokens.some((t) => t.className.includes('lj-src-heading-mark') && t.from === 0 && t.to === 2));
+test('GFM table helpers parse headers, alignments, escaped pipes, and code spans', () => {
+  assert.equal(isGfmTableSeparatorLine('| --- | :---: | ---: |'), true);
+  assert.equal(isGfmTableSeparatorLine('| a | b |'), false);
 
-  assert.equal(res[1].headingLevel, 2);
-  assert.ok(res[1].tokens.some((t) => t.className.includes('lj-src-bold')));
+  assert.deepEqual(splitGfmTableRow('| 列1 | `a|b` | x\\|y |'), ['列1', '`a|b`', 'x|y']);
 
-  assert.equal(res[2].headingLevel, 6);
-  assert.equal(res[3].headingLevel, 1);
-  assert.equal(res[4].headingLevel, 0);
-  assert.equal(res[5].headingLevel, 0);
+  const parsed = parseGfmTableBlock([
+    '| 名称 | 状态 | 进度 |',
+    '| :--- | :---: | ---: |',
+    '| **CrystalMD** | 完成 | 100% |',
+  ]);
+  assert.ok(parsed);
+  assert.deepEqual(parsed.headers, ['名称', '状态', '进度']);
+  assert.deepEqual(parsed.alignments, ['left', 'center', 'right']);
+  assert.deepEqual(parsed.rows, [['**CrystalMD**', '完成', '100%']]);
 });
 
-test('analyzeMarkdownSource tokenizes inline styles and protects inline code and snake_case', () => {
-  const line = '普通 **加粗** *斜体* ***粗斜*** ~~删除~~ ==高亮== `**不是加粗**` snake_case_var';
-  const [res] = analyzeMarkdownSource([line]);
-  const textOf = (cls: string) =>
-    res.tokens.filter((t) => t.className.includes(cls)).map((t) => line.slice(t.from, t.to));
+test('getCursorPosition tracks line, column, total lines, and multi-line selection', () => {
+  const doc = '# 标题\n第二行内容\n第三行';
+  const c1 = getCursorPosition(doc, 7, 7);
+  assert.deepEqual(c1, {
+    line: 2,
+    col: 3,
+    totalLines: 3,
+    selectedChars: 0,
+    selectedLines: 1,
+  });
 
-  assert.deepEqual(textOf('lj-src-bold').filter((s) => s === '加粗'), ['加粗']);
-  assert.ok(textOf('lj-src-italic').includes('斜体'));
-  assert.ok(textOf('lj-src-bold-italic').includes('粗斜'));
-  assert.ok(textOf('lj-src-strike').includes('删除'));
-  assert.ok(textOf('lj-src-highlight').includes('高亮'));
-  assert.ok(textOf('lj-src-inline-code').includes('**不是加粗**'));
-  // snake_case_var must NOT trigger italic
-  assert.ok(!res.tokens.some((t) => line.slice(t.from, t.to).includes('case')));
+  const c2 = getCursorPosition(doc, 5, 12);
+  assert.equal(c2.selectedChars, 7);
+  assert.equal(c2.selectedLines, 2);
+
+  // Trailing newline at end of selection should not count extra empty line
+  const c3 = getCursorPosition(doc, 0, 5);
+  assert.equal(c3.selectedLines, 1);
 });
 
-test('analyzeMarkdownSource handles fenced code blocks, blockquotes, lists, tasks, links, hr, and tables', () => {
-  const lines = [
-    '```ts',
-    '# 代码里不是标题 **也不是加粗**',
-    '```',
-    '> 引用内容',
-    '- 无序项',
-    '1. 有序项',
-    '- [ ] 待办项',
-    '- [x] 已完成项',
-    '查看 [[架构文档|架构]] 与 [官网](https://example.com) 及 ![图](./a.png)',
-    '---',
+test('detectActiveMarkdownFormats detects headings, inline styles, lists, quotes, tables, and code fences', () => {
+  const doc = [
+    '# 标题 **加粗** `code`',
+    '',
+    '- [x] 已完成任务',
+    '> 引用',
     '| 列1 | 列2 |',
     '| --- | --- |',
-    '| 值1 | **值2** |',
-  ];
-  const res = analyzeMarkdownSource(lines);
+    '| A | B |',
+    '```ts',
+    '# 不是标题 **不是加粗**',
+    '```',
+  ].join('\n');
 
-  // Code fence
-  assert.equal(res[0].inCodeFence, true);
-  assert.equal(res[0].fenceRole, 'start');
-  assert.ok(res[0].tokens.some((t) => t.className.includes('lj-src-fence-lang')));
-  assert.equal(res[1].inCodeFence, true);
-  assert.equal(res[1].headingLevel, 0);
-  assert.equal(res[1].tokens.length, 0);
-  assert.equal(res[2].inCodeFence, true);
-  assert.equal(res[2].fenceRole, 'end');
+  const hFmt = detectActiveMarkdownFormats(doc, 8, 8);
+  assert.equal(hFmt.heading, 'h1');
+  assert.equal(hFmt.bold, true);
+  assert.equal(hFmt.code, false);
 
-  // Blockquote & lists
-  assert.equal(res[3].blockquoteDepth, 1);
-  assert.match(res[3].blockClass, /lj-src-blockquote/);
-  assert.equal(res[4].listKind, 'bullet');
-  assert.equal(res[5].listKind, 'ordered');
-  assert.equal(res[6].listKind, 'task-unchecked');
-  assert.equal(res[7].listKind, 'task-checked');
-  assert.ok(res[7].tokens.some((t) => t.className.includes('lj-src-task-checked-text')));
+  const codeIdx = doc.indexOf('code');
+  assert.equal(detectActiveMarkdownFormats(doc, codeIdx + 1, codeIdx + 1).code, true);
 
-  // Links & images
-  assert.ok(res[8].tokens.some((t) => t.className.includes('lj-src-wikilink')));
-  assert.ok(res[8].tokens.some((t) => t.className.includes('lj-src-link-text')));
-  assert.ok(res[8].tokens.some((t) => t.className.includes('lj-src-image-alt')));
+  const taskIdx = doc.indexOf('已完成');
+  assert.equal(detectActiveMarkdownFormats(doc, taskIdx, taskIdx).taskList, true);
 
-  // HR & Table
-  assert.match(res[9].blockClass, /lj-src-hr/);
-  assert.match(res[10].blockClass, /lj-src-table-header/);
-  assert.match(res[11].blockClass, /lj-src-table-sep/);
-  assert.match(res[12].blockClass, /lj-src-table-row/);
-  assert.ok(res[12].tokens.some((t) => t.className.includes('lj-src-bold')));
+  const quoteIdx = doc.indexOf('引用');
+  assert.equal(detectActiveMarkdownFormats(doc, quoteIdx, quoteIdx).blockquote, true);
+
+  const tableIdx = doc.indexOf('| A |');
+  assert.equal(detectActiveMarkdownFormats(doc, tableIdx + 2, tableIdx + 2).table, true);
+
+  const fenceBodyIdx = doc.indexOf('不是标题');
+  const fenceFmt = detectActiveMarkdownFormats(doc, fenceBodyIdx, fenceBodyIdx);
+  assert.equal(fenceFmt.codeBlock, true);
+  assert.equal(fenceFmt.heading, 'p');
+  assert.equal(fenceFmt.bold, false);
 });
 
-test('rawOffsetToPmPos and pmPosToRawOffset round-trip accurately across empty lines and CJK', () => {
-  const lines = ['# 中文标题', '', 'hello world', '末行✨'];
-  const full = lines.join('\n');
-  for (let offset = 0; offset <= full.length; offset++) {
-    const pmPos = rawOffsetToPmPos(lines, offset);
-    const back = pmPosToRawOffset(lines, pmPos);
-    assert.equal(back, offset, `offset=${offset} pmPos=${pmPos} back=${back}`);
-  }
+test('toggleInlineFormat handles wrap, outer unwrap, inner unwrap, and collapsed cursor inside span', () => {
+  const wrapped = toggleInlineFormat('hello world', 6, 11, '**', '加粗');
+  assert.equal(wrapped.text, 'hello **world**');
+  assert.equal(wrapped.selectionStart, 8);
+  assert.equal(wrapped.selectionEnd, 13);
+
+  const outerUnwrap = toggleInlineFormat(wrapped.text, 8, 13, '**', '加粗');
+  assert.equal(outerUnwrap.text, 'hello world');
+
+  const innerUnwrap = toggleInlineFormat('hello ==world==', 6, 15, '==', '高亮');
+  assert.equal(innerUnwrap.text, 'hello world');
+
+  const cursorUnwrap = toggleInlineFormat('hello *world*', 9, 9, '*', '斜体');
+  assert.equal(cursorUnwrap.text, 'hello world');
 });
 
-test('toggleInlineWrap wraps and unwraps surrounding or included markers cleanly', () => {
-  const wrapped = toggleInlineWrap('hello world', 6, 11, '**', '**', '加粗');
-  assert.equal(wrapped.content, 'hello **world**');
-  assert.equal(wrapped.start, 8);
-  assert.equal(wrapped.end, 13);
+test('setHeadingLevel, toggleLinePrefix, toggleCodeBlock, and insertBlockSnippet work cleanly', () => {
+  const h2 = setHeadingLevel('标题', 0, 2, 'h2');
+  assert.equal(h2.text, '## 标题');
+  const backP = setHeadingLevel(h2.text, 3, 3, 'h2');
+  assert.equal(backP.text, '标题');
 
-  const unwrappedOuter = toggleInlineWrap(wrapped.content, wrapped.start, wrapped.end, '**', '**', '加粗');
-  assert.equal(unwrappedOuter.content, 'hello world');
-  assert.equal(unwrappedOuter.start, 6);
-  assert.equal(unwrappedOuter.end, 11);
+  const ul = toggleLinePrefix('甲\n乙', 0, 3, 'bullet');
+  assert.equal(ul.text, '- 甲\n- 乙');
+  const ol = toggleLinePrefix(ul.text, 0, ul.text.length, 'ordered');
+  assert.equal(ol.text, '1. 甲\n2. 乙');
+  const cleared = toggleLinePrefix(ol.text, 0, ol.text.length, 'ordered');
+  assert.equal(cleared.text, '甲\n乙');
 
-  const unwrappedInner = toggleInlineWrap('hello ==world==', 6, 15, '==', '==', '高亮');
-  assert.equal(unwrappedInner.content, 'hello world');
-  assert.equal(unwrappedInner.start, 6);
-  assert.equal(unwrappedInner.end, 11);
+  const fenced = toggleCodeBlock('const a = 1;', 0, 12);
+  assert.equal(fenced.text, '```\nconst a = 1;\n```');
+  const unfenced = toggleCodeBlock(fenced.text, 6, 6);
+  assert.equal(unfenced.text, 'const a = 1;');
+
+  const hr = insertBlockSnippet('前文', 2, 2, '---');
+  assert.equal(hr.text, '前文\n---\n');
 });
 
-test('setLineHeading, toggleLinePrefix, and insertBlockText behave smartly', () => {
-  const h1 = setLineHeading('标题文本', 0, 4, 1, true);
-  assert.equal(h1.content, '# 标题文本');
-  const h1Off = setLineHeading(h1.content, 2, 2, 1, true);
-  assert.equal(h1Off.content, '标题文本');
+test('indentMarkdownLines and continueMarkdownListOnEnter support lists, tasks, and quotes', () => {
+  const single = indentMarkdownLines('abc', 1, 1, 'indent');
+  assert.equal(single.text, 'a  bc');
 
-  const bulleted = toggleLinePrefix('甲\n乙', 0, 3, 'bullet');
-  assert.equal(bulleted.content, '- 甲\n- 乙');
-  const ordered = toggleLinePrefix(bulleted.content, 0, bulleted.content.length, 'ordered');
-  assert.equal(ordered.content, '1. 甲\n2. 乙');
-  const cleared = toggleLinePrefix(ordered.content, 0, ordered.content.length, 'ordered');
-  assert.equal(cleared.content, '甲\n乙');
+  const listIndent = indentMarkdownLines('- item', 4, 4, 'indent');
+  assert.equal(listIndent.text, '  - item');
 
-  const blocked = insertBlockText('前文', 2, 2, '---');
-  assert.equal(blocked.content, '前文\n---\n');
+  const multiOut = indentMarkdownLines('  a\n  b', 0, 7, 'outdent');
+  assert.equal(multiOut.text, 'a\nb');
+
+  assert.equal(continueMarkdownListOnEnter('- [x] 任务A', 9)?.text, '- [x] 任务A\n- [ ] ');
+  assert.equal(continueMarkdownListOnEnter('* [ ] 任务B', 9)?.text, '* [ ] 任务B\n* [ ] ');
+  assert.equal(continueMarkdownListOnEnter('+ [ ] 任务C', 9)?.text, '+ [ ] 任务C\n+ [ ] ');
+  assert.equal(continueMarkdownListOnEnter('2. 第二项', 6)?.text, '2. 第二项\n3. ');
+  assert.equal(continueMarkdownListOnEnter('- ', 2)?.text, '');
+  assert.equal(continueMarkdownListOnEnter('> 引用', 4)?.text, '> 引用\n> ');
 });
 
-test('computeTabIndent handles single cursor and multi-line indent/outdent', () => {
-  const single = computeTabIndent('abc', 1, 1, false);
-  assert.equal(single.content, 'a  bc');
-  assert.equal(single.start, 3);
+test('URL safety guards and findLinkTargetAtOffset support CrystalMD wikilinks, relative files, anchors, and URLs', () => {
+  assert.equal(isSafeLinkUrl('./doc.md'), true);
+  assert.equal(isSafeLinkUrl('notes/sub.md'), true);
+  assert.equal(isSafeLinkUrl('#section'), true);
+  assert.equal(isSafeLinkUrl('https://example.com'), true);
+  assert.equal(isSafeLinkUrl('mailto:a@b.com'), true);
+  assert.equal(isSafeLinkUrl('javascript:alert(1)'), false);
+  assert.equal(isSafeLinkUrl('data:text/html,hi'), false);
 
-  const multiIn = computeTabIndent('line1\nline2', 0, 11, false);
-  assert.equal(multiIn.content, '  line1\n  line2');
-  const multiOut = computeTabIndent(multiIn.content, 0, multiIn.content.length, true);
-  assert.equal(multiOut.content, 'line1\nline2');
+  assert.equal(isSafeImageUrl('./assets/a.png'), true);
+  assert.equal(isSafeImageUrl('assets/a.png'), true);
+  assert.equal(isSafeImageUrl('crystal-asset://local?path=%2Ftmp%2Fa.png'), true);
+  assert.equal(isSafeImageUrl('data:image/png;base64,abc='), true);
+  assert.equal(isSafeImageUrl('javascript:alert(1)'), false);
+
+  const line = '参见 [[设计稿|UI]] 与 [[纯双链]] 和 [文档](./doc.md) 及 [锚点](#概述) 以及 https://example.com/a';
+  assert.deepEqual(findLinkTargetAtOffset(line, line.indexOf('设计稿')), {
+    kind: 'wiki',
+    target: '设计稿',
+    label: 'UI',
+    from: line.indexOf('[[设计稿|UI]]'),
+    to: line.indexOf('[[设计稿|UI]]') + '[[设计稿|UI]]'.length,
+  });
+  assert.equal(findLinkTargetAtOffset(line, line.indexOf('纯双链'))?.kind, 'wiki');
+  assert.equal(findLinkTargetAtOffset(line, line.indexOf('纯双链'))?.target, '纯双链');
+  assert.equal(findLinkTargetAtOffset(line, line.indexOf('文档'))?.kind, 'file');
+  assert.equal(findLinkTargetAtOffset(line, line.indexOf('文档'))?.target, './doc.md');
+  assert.equal(findLinkTargetAtOffset(line, line.indexOf('锚点'))?.kind, 'anchor');
+  assert.equal(findLinkTargetAtOffset(line, line.indexOf('锚点'))?.target, '概述');
+  assert.equal(findLinkTargetAtOffset(line, line.indexOf('https://'))?.kind, 'external');
 });
 
-test('computeEnterContinuation handles tasks, lists, quotes, empty exit, and code indentation', () => {
-  const taskNext = computeEnterContinuation('- [x] 任务A', 9, false);
-  assert.equal(taskNext?.content, '- [x] 任务A\n- [ ] ');
-
-  const olNext = computeEnterContinuation('2. 第二项', 6, false);
-  assert.equal(olNext?.content, '2. 第二项\n3. ');
-
-  const emptyExit = computeEnterContinuation('- ', 2, false);
-  assert.equal(emptyExit?.content, '');
-
-  const codeIndent = computeEnterContinuation('  const x = 1;', 14, true);
-  assert.equal(codeIndent?.content, '  const x = 1;\n  ');
-});
-
-test('detectSourceFormatState and findLinkAtOffset report accurate cursor state and links', () => {
-  const doc = '# 标题 **加粗**\n\n- [ ] 任务';
-  const s1 = detectSourceFormatState(doc, 8, 8);
-  assert.equal(s1.heading, 'h1');
-  assert.equal(s1.bold, true);
-  assert.equal(s1.line, 1);
-
-  const s2 = detectSourceFormatState(doc, doc.length, doc.length);
-  assert.equal(s2.heading, 'p');
-  assert.equal(s2.taskList, true);
-  assert.equal(s2.line, 3);
-
-  const line = '参见 [[设计稿|UI]] 和 [文档](./doc.md) 以及 https://example.com/a';
-  assert.deepEqual(findLinkAtOffset(line, 5), { kind: 'wiki', target: '设计稿' });
-  assert.deepEqual(findLinkAtOffset(line, 18), { kind: 'file', target: './doc.md' });
-  assert.deepEqual(findLinkAtOffset(line, 40), { kind: 'url', target: 'https://example.com/a' });
+test('renderSafeInlineMarkdownHtml escapes XSS and renders CrystalMD wikilinks and inline marks', () => {
+  const html = renderSafeInlineMarkdownHtml(
+    '**粗体** ==高亮== `<b>code</b>` [[架构文档|架构]] [本地](./a.md) [外链](https://example.com) <script>x</script>'
+  );
+  assert.match(html, /<strong>粗体<\/strong>/);
+  assert.match(html, /<mark>高亮<\/mark>/);
+  assert.match(html, /<code>&lt;b&gt;code&lt;\/b&gt;<\/code>/);
+  assert.match(html, /data-wiki-target="架构文档" class="cm-md-wikilink">架构<\/a>/);
+  assert.match(html, /data-local-file="\.\/a\.md" class="cm-md-link">本地<\/a>/);
+  assert.match(html, /href="https:\/\/example\.com" target="_blank" rel="noopener noreferrer"/);
+  assert.ok(!html.includes('<script>'));
+  assert.match(html, /&lt;script&gt;x&lt;\/script&gt;/);
 });
