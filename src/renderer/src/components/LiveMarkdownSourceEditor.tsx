@@ -30,10 +30,13 @@ import { matchMarkdownShortcut } from '../utils/shortcuts.js';
 import {
   EMPTY_ACTIVE_FORMATS,
   INITIAL_CURSOR_POSITION,
+  applyFormatPainterSnapshot,
   continueMarkdownListOnEnter,
   detectActiveMarkdownFormats,
+  extractFormatPainterSnapshot,
   findLinkTargetAtOffset,
   getCursorPosition,
+  hasBlockFormat,
   indentMarkdownLines,
   insertBlockSnippet,
   isGfmTableSeparatorLine,
@@ -46,7 +49,9 @@ import {
   toggleInlineFormat,
   toggleLinePrefix,
   type ActiveMarkdownFormats,
+  type CaptureFormatResult,
   type CursorPosition,
+  type FormatPainterSnapshot,
   type HeadingLevelValue,
   type InlineFormatMarker,
   type LinePrefixKind,
@@ -54,6 +59,16 @@ import {
   type ParsedGfmTable,
   type TextEditResult,
 } from '../utils/markdownSourceTools.js';
+import {
+  EMPTY_TABLE_STATE,
+  applyGfmTableAction,
+  findGfmTableAtOffset,
+  generateMarkdownTableSnippet,
+  getSourceTableState,
+  navigateGfmTableCell,
+  type ActiveTableState,
+  type TableActionId,
+} from '../utils/markdownTableTools.js';
 
 export interface LiveMarkdownHistoryState {
   canUndo: boolean;
@@ -74,6 +89,10 @@ export interface LiveMarkdownSourceEditorHandle {
   insertText: (text: string) => void;
   jumpToLine: (lineNumber: number) => void;
   jumpToOffset: (offset: number) => void;
+  captureFormatPainter: () => CaptureFormatResult;
+  applyFormatPainter: (snapshot: FormatPainterSnapshot) => boolean;
+  runTableAction: (action: TableActionId) => { ok: boolean; copiedText?: string; message?: string };
+  insertTableGrid: (rows: number, cols: number) => void;
   requestMeasure: () => void;
 }
 
@@ -88,12 +107,16 @@ export interface LiveMarkdownSourceEditorProps {
   previewCollapsed?: boolean;
   isMacPlatform: boolean;
   placeholder?: string;
+  formatPainterActive?: boolean;
+  onFormatPainterMouseUp?: () => void;
   onChange: (nextValue: string) => void;
   onStatusChange?: (status: {
     formats: ActiveMarkdownFormats;
     cursor: CursorPosition;
     history: LiveMarkdownHistoryState;
+    tableState: ActiveTableState;
   }) => void;
+  onTableContextMenu?: (pos: { x: number; y: number }) => void;
   onNavigateLink?: (target: MarkdownLinkTarget) => void;
   onUploadImage?: (file: File) => void;
   onTriggerImagePicker?: () => void;
@@ -107,6 +130,8 @@ interface EditorCallbacks {
   onUploadImage?: (file: File) => void;
   onTriggerImagePicker?: () => void;
   onRequestSave?: () => void;
+  onFormatPainterMouseUp?: () => void;
+  onTableContextMenu?: (pos: { x: number; y: number }) => void;
 }
 
 const refreshDecorationsEffect = StateEffect.define<null>();
@@ -1046,6 +1071,9 @@ export const LiveMarkdownSourceEditor = forwardRef<LiveMarkdownSourceEditorHandl
       previewCollapsed = false,
       isMacPlatform,
       placeholder = '在此输入 Markdown 源码，支持 # 标题、**加粗**、==高亮==、[[双链]] 原地实时渲染...',
+      formatPainterActive = false,
+      onFormatPainterMouseUp,
+      onTableContextMenu,
       onChange,
       onStatusChange,
       onNavigateLink,
@@ -1066,6 +1094,8 @@ export const LiveMarkdownSourceEditor = forwardRef<LiveMarkdownSourceEditorHandl
       onUploadImage,
       onTriggerImagePicker,
       onRequestSave,
+      onFormatPainterMouseUp,
+      onTableContextMenu,
     });
     callbacksRef.current = {
       onChange,
@@ -1074,6 +1104,8 @@ export const LiveMarkdownSourceEditor = forwardRef<LiveMarkdownSourceEditorHandl
       onUploadImage,
       onTriggerImagePicker,
       onRequestSave,
+      onFormatPainterMouseUp,
+      onTableContextMenu,
     };
 
     const docFilePathRef = useRef<string | null>(docFilePath);
@@ -1102,6 +1134,7 @@ export const LiveMarkdownSourceEditor = forwardRef<LiveMarkdownSourceEditorHandl
           canUndo: undoDepth(state) > 0,
           canRedo: redoDepth(state) > 0,
         },
+        tableState: getSourceTableState(docText, sel.head),
       });
     };
 
@@ -1175,8 +1208,16 @@ export const LiveMarkdownSourceEditor = forwardRef<LiveMarkdownSourceEditorHandl
               key: 'Tab',
               run: (v) => {
                 if (!canEditRef.current) return false;
+                const docText = v.state.doc.toString();
                 const sel = v.state.selection.main;
-                applyTextEdit(v, indentMarkdownLines(v.state.doc.toString(), sel.from, sel.to, 'indent'));
+                if (findGfmTableAtOffset(docText, sel.head)) {
+                  const nav = navigateGfmTableCell(docText, sel.head, 'next');
+                  if (nav) {
+                    applyTextEdit(v, nav);
+                    return true;
+                  }
+                }
+                applyTextEdit(v, indentMarkdownLines(docText, sel.from, sel.to, 'indent'));
                 return true;
               },
             },
@@ -1184,9 +1225,32 @@ export const LiveMarkdownSourceEditor = forwardRef<LiveMarkdownSourceEditorHandl
               key: 'Shift-Tab',
               run: (v) => {
                 if (!canEditRef.current) return false;
+                const docText = v.state.doc.toString();
                 const sel = v.state.selection.main;
-                applyTextEdit(v, indentMarkdownLines(v.state.doc.toString(), sel.from, sel.to, 'outdent'));
+                if (findGfmTableAtOffset(docText, sel.head)) {
+                  const nav = navigateGfmTableCell(docText, sel.head, 'prev');
+                  if (nav) {
+                    applyTextEdit(v, nav);
+                    return true;
+                  }
+                }
+                applyTextEdit(v, indentMarkdownLines(docText, sel.from, sel.to, 'outdent'));
                 return true;
+              },
+            },
+            {
+              key: 'Mod-Enter',
+              run: (v) => {
+                if (!canEditRef.current) return false;
+                const docText = v.state.doc.toString();
+                const sel = v.state.selection.main;
+                if (!findGfmTableAtOffset(docText, sel.head)) return false;
+                const res = applyGfmTableAction(docText, sel.from, sel.to, 'addRowAfter');
+                if (res?.edit) {
+                  applyTextEdit(v, res.edit);
+                  return true;
+                }
+                return false;
               },
             },
             {
@@ -1254,12 +1318,7 @@ export const LiveMarkdownSourceEditor = forwardRef<LiveMarkdownSourceEditorHandl
                 case 'table':
                   applyTextEdit(
                     view,
-                    insertBlockSnippet(
-                      docText,
-                      sel.from,
-                      sel.to,
-                      '| 列1 | 列2 | 列3 |\n| --- | --- | --- |\n| 内容 | 内容 | 内容 |'
-                    )
+                    insertBlockSnippet(docText, sel.from, sel.to, generateMarkdownTableSnippet(3, 3))
                   );
                   break;
                 case 'hr':
@@ -1292,6 +1351,21 @@ export const LiveMarkdownSourceEditor = forwardRef<LiveMarkdownSourceEditorHandl
               event.preventDefault();
               event.stopPropagation();
               callbacksRef.current.onNavigateLink?.(target);
+              return true;
+            },
+            contextmenu(event, view) {
+              if (!canEditRef.current || event.shiftKey) return false;
+              const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+              if (pos === null) return false;
+              const docText = view.state.doc.toString();
+              if (!findGfmTableAtOffset(docText, pos)) return false;
+              const sel = view.state.selection.main;
+              if (pos < sel.from || pos > sel.to) {
+                view.dispatch({ selection: { anchor: pos } });
+              }
+              event.preventDefault();
+              event.stopPropagation();
+              callbacksRef.current.onTableContextMenu?.({ x: event.clientX, y: event.clientY });
               return true;
             },
             paste(event) {
@@ -1373,6 +1447,37 @@ export const LiveMarkdownSourceEditor = forwardRef<LiveMarkdownSourceEditorHandl
         window.removeEventListener('blur', onBlur);
       };
     }, []);
+
+    // Trigger format painter application on mouseup after dragging/clicking inside the source editor
+    useEffect(() => {
+      if (!formatPainterActive) return;
+      const host = hostRef.current;
+      if (!host) return;
+      let startedInHost = false;
+      let rafId: number | null = null;
+
+      const onMouseDown = (e: MouseEvent) => {
+        if (e.button !== 0) return;
+        startedInHost = true;
+      };
+      const onMouseUp = () => {
+        if (!startedInHost) return;
+        startedInHost = false;
+        if (rafId !== null) cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          callbacksRef.current.onFormatPainterMouseUp?.();
+        });
+      };
+
+      host.addEventListener('mousedown', onMouseDown);
+      window.addEventListener('mouseup', onMouseUp);
+      return () => {
+        host.removeEventListener('mousedown', onMouseDown);
+        window.removeEventListener('mouseup', onMouseUp);
+        if (rafId !== null) cancelAnimationFrame(rafId);
+      };
+    }, [formatPainterActive]);
 
     // Reset state (and undo stack) when switching documents
     const prevDocKeyRef = useRef(docKey);
@@ -1533,6 +1638,51 @@ export const LiveMarkdownSourceEditor = forwardRef<LiveMarkdownSourceEditorHandl
           });
           view.focus();
         },
+        captureFormatPainter() {
+          const view = viewRef.current;
+          if (!view) return { ok: false, reason: 'no_selection' };
+          const sel = view.state.selection.main;
+          return extractFormatPainterSnapshot(view.state.doc.toString(), sel.from, sel.to);
+        },
+        applyFormatPainter(snapshot) {
+          const view = viewRef.current;
+          if (!view || !canEditRef.current) return false;
+          const sel = view.state.selection.main;
+          if (sel.from === sel.to && !hasBlockFormat(snapshot)) return false;
+          const result = applyFormatPainterSnapshot(view.state.doc.toString(), sel.from, sel.to, snapshot);
+          applyTextEdit(view, result);
+          return true;
+        },
+        runTableAction(action) {
+          const view = viewRef.current;
+          if (!view || !canEditRef.current) return { ok: false };
+          const sel = view.state.selection.main;
+          const result = applyGfmTableAction(view.state.doc.toString(), sel.from, sel.to, action);
+          if (!result) return { ok: false };
+          if (result.edit) {
+            applyTextEdit(view, result.edit);
+          }
+          return { ok: true, copiedText: result.copiedText, message: result.message };
+        },
+        insertTableGrid(rows, cols) {
+          const view = viewRef.current;
+          if (!view || !canEditRef.current) return;
+          const sel = view.state.selection.main;
+          const snippet = generateMarkdownTableSnippet(rows, cols);
+          const edit = insertBlockSnippet(view.state.doc.toString(), sel.from, sel.to, snippet);
+          // Move caret directly inside first header cell or first body cell for instant typing
+          const tableLoc = findGfmTableAtOffset(edit.text, edit.selectionStart);
+          if (tableLoc) {
+            const firstBodyOffset = edit.text.indexOf('\n', tableLoc.from);
+            const sepEndOffset = firstBodyOffset >= 0 ? edit.text.indexOf('\n', firstBodyOffset + 1) : -1;
+            const targetOffset = sepEndOffset >= 0 && rows > 1 ? sepEndOffset + 1 : tableLoc.from;
+            const firstPipe = edit.text.indexOf('|', targetOffset);
+            const caretPos = firstPipe >= 0 ? Math.min(edit.text.length, firstPipe + 2) : edit.selectionStart;
+            applyTextEdit(view, { text: edit.text, selectionStart: caretPos, selectionEnd: caretPos });
+            return;
+          }
+          applyTextEdit(view, edit);
+        },
         requestMeasure() {
           viewRef.current?.requestMeasure();
         },
@@ -1545,11 +1695,11 @@ export const LiveMarkdownSourceEditor = forwardRef<LiveMarkdownSourceEditorHandl
         ref={hostRef}
         className={`lj-live-cm-host ${isFullscreen ? 'lj-live-cm-fullscreen' : ''} ${
           modPressed ? 'lj-mod-key-pressed' : ''
-        }`}
+        } ${formatPainterActive ? 'lj-format-painter-active' : ''}`}
         data-live-markdown-editor="true"
       />
     );
   }
 );
 
-export { EMPTY_ACTIVE_FORMATS, INITIAL_CURSOR_POSITION };
+export { EMPTY_ACTIVE_FORMATS, EMPTY_TABLE_STATE, INITIAL_CURSOR_POSITION };

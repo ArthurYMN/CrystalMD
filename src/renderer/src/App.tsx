@@ -118,7 +118,7 @@ export const App: React.FC = () => {
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
   const [quickSearchInitialQuery, setQuickSearchInitialQuery] = useState('');
 
-  const [appVersion, setAppVersion] = useState('1.0.6');
+  const [appVersion, setAppVersion] = useState('1.0.7');
   const [customUpdateServerUrl, setCustomUpdateServerUrl] = useState('');
   const [autoCheckUpdates, setAutoCheckUpdates] = useState(true);
   const [customUpdatePublicKey, setCustomUpdatePublicKey] = useState('');
@@ -1002,7 +1002,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isFullscreen && !quickSearchOpen && !quickOpenOpen && !updateModalOpen && !confirmTrash) {
+      if (e.key === 'Escape' && !e.defaultPrevented && isFullscreen && !quickSearchOpen && !quickOpenOpen && !updateModalOpen && !confirmTrash) {
         setIsFullscreen(false);
         return;
       }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildExportHtmlDocument,
   countMarkdownStats,
   extractForwardLinks,
   extractMarkdownHeadings,
@@ -78,4 +79,13 @@ test('extractForwardLinks and countMarkdownStats parse links and CJK/Latin words
   const stats = countMarkdownStats('Hello world 中文');
   assert.equal(stats.words, 4);
   assert.equal(stats.lines, 1);
+});
+
+test('buildExportHtmlDocument includes table alignment CSS rules for center and right columns', () => {
+  const html = buildExportHtmlDocument(
+    '对齐测试',
+    '| 左 | 中 | 右 |\n| :--- | :---: | ---: |\n| A | B | C |'
+  );
+  assert.match(html, /th\[align="center"\], td\[align="center"\], th\[data-align="center"\], td\[data-align="center"\] \{ text-align: center; \}/);
+  assert.match(html, /th\[align="right"\], td\[align="right"\], th\[data-align="right"\], td\[data-align="right"\] \{ text-align: right; \}/);
 });

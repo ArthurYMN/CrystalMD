@@ -1,6 +1,6 @@
 {
   "name": "crystal-md",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "private": true,
   "description": "CrystalMD - 跨平台本地 Markdown 编辑器与知识库管理工具",
   "type": "module",

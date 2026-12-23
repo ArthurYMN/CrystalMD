@@ -2,6 +2,7 @@ import createDOMPurify from 'dompurify';
 import { marked } from 'marked';
 import TurndownService from 'turndown';
 import type { OutlineHeadingItem } from './outlineTree.js';
+import { serializeTableElementToMarkdown } from './tiptapTableActions.js';
 
 export interface ForwardLinkItem {
   kind: 'wiki' | 'file';
@@ -120,7 +121,7 @@ export function sanitizeHtml(rawHtml: string): string {
   if (!purifier) return rawHtml;
   return purifier.sanitize(rawHtml, {
     ADD_TAGS: ['mark', 'input'],
-    ADD_ATTR: ['data-wiki-target', 'data-md-src', 'data-type', 'data-checked', 'type', 'checked', 'disabled'],
+    ADD_ATTR: ['data-wiki-target', 'data-md-src', 'data-type', 'data-checked', 'data-align', 'align', 'type', 'checked', 'disabled'],
     ALLOWED_URI_REGEXP: /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|crystal-asset|data):|[^a-z]|[a-z+.-]+(?:[^a-z+.-:]|$))/i,
   });
 }
@@ -244,24 +245,8 @@ export function createTurndown(docPath: string | null = null): TurndownService {
   td.addRule('gfmTable', {
     filter: 'table',
     replacement: (_content, node) => {
-      const table = node as HTMLTableElement;
-      const rows = Array.from(table.querySelectorAll('tr'));
-      if (rows.length === 0) return '';
-      const matrix = rows.map((tr) =>
-        Array.from(tr.children).map((cell) =>
-          (cell.textContent || '').replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim()
-        )
-      );
-      const colCount = Math.max(1, ...matrix.map((r) => r.length));
-      const padRow = (r: string[]) => {
-        const copy = [...r];
-        while (copy.length < colCount) copy.push('');
-        return `| ${copy.join(' | ')} |`;
-      };
-      const header = padRow(matrix[0]);
-      const sep = `| ${Array(colCount).fill('---').join(' | ')} |`;
-      const body = matrix.slice(1).map(padRow);
-      return `\n${[header, sep, ...body].join('\n')}\n\n`;
+      const md = serializeTableElementToMarkdown(node as HTMLTableElement, (cellHtml) => td.turndown(cellHtml));
+      return md ? `\n${md}\n\n` : '';
     },
   });
 
@@ -391,6 +376,8 @@ export function buildExportHtmlDocument(title: string, md: string, isDark = fals
   pre code { background: transparent; color: inherit; padding: 0; }
   table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: 0.92rem; }
   th, td { border: 1px solid ${isDark ? '#34343a' : '#e8e8eb'}; padding: 0.45rem 0.65rem; text-align: left; }
+  th[align="center"], td[align="center"], th[data-align="center"], td[data-align="center"] { text-align: center; }
+  th[align="right"], td[align="right"], th[data-align="right"], td[data-align="right"] { text-align: right; }
   th { background: ${isDark ? '#242428' : '#fafafa'}; }
   mark { background: #fef08a; color: #713f12; padding: 0.05rem 0.25rem; border-radius: 3px; }
   img { max-width: 100%; border-radius: 8px; }

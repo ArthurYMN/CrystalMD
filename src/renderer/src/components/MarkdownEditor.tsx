@@ -38,6 +38,7 @@ import {
   Maximize2,
   Minimize2,
   Minus,
+  PaintRoller,
   PanelRightClose,
   PanelRightOpen,
   Pencil,
@@ -47,7 +48,6 @@ import {
   RotateCcw,
   Save,
   Strikethrough,
-  Table as TableIcon,
   Trash2,
   Undo2,
   ZoomIn,
@@ -63,6 +63,7 @@ import {
 } from '../utils/outlineTree.js';
 import {
   countMarkdownStats,
+  createTurndown,
   extractForwardLinks,
   extractMarkdownHeadings,
   htmlToMarkdown,
@@ -78,20 +79,43 @@ import {
   stepZoom,
 } from '../utils/zoom.js';
 import { formatShortcut } from '../utils/shortcuts.js';
-import type {
-  ActiveMarkdownFormats,
-  CursorPosition,
-  HeadingLevelValue,
-  MarkdownLinkTarget,
+import {
+  describeFormatPainterSnapshot,
+  hasAnyPaintableFormat,
+  hasBlockFormat,
+  hasInlineFormat,
+  type ActiveMarkdownFormats,
+  type CaptureFormatResult,
+  type CursorPosition,
+  type FormatPainterListType,
+  type FormatPainterSnapshot,
+  type HeadingLevelValue,
+  type MarkdownLinkTarget,
 } from '../utils/markdownSourceTools.js';
+import { type ActiveTableState, type TableActionId } from '../utils/markdownTableTools.js';
+import {
+  appendColAtTableRight,
+  appendRowAtTableBottom,
+  focusCellFromDomElement,
+  getWysiwygTableState,
+  runWysiwygTableAction,
+  serializeTableElementToMarkdown,
+} from '../utils/tiptapTableActions.js';
 import { FloatingTooltip } from './FloatingTooltip.js';
 import {
   EMPTY_ACTIVE_FORMATS,
+  EMPTY_TABLE_STATE,
   INITIAL_CURSOR_POSITION,
   LiveMarkdownSourceEditor,
   type LiveMarkdownHistoryState,
   type LiveMarkdownSourceEditorHandle,
 } from './LiveMarkdownSourceEditor.js';
+import {
+  TableContextMenu,
+  TableContextualToolbar,
+  TableEdgeQuickHandles,
+  TableGridPickerPopover,
+} from './MarkdownTableControls.js';
 import { ResizeHandle } from './ResizeHandle.js';
 import {
   OutlineCollapseIcon,
@@ -246,7 +270,51 @@ const CrystalTaskList = TaskList.extend({
 const CrystalTable = Table.extend({
   addKeyboardShortcuts() {
     return {
+      ...this.parent?.(),
       'Mod-Alt-t': () => this.editor.commands.insertTable({ rows: 3, cols: 3, withHeaderRow: true }),
+      'Mod-Enter': () => {
+        if (!this.editor.isActive('table')) return false;
+        return runWysiwygTableAction(this.editor, 'addRowAfter').ok;
+      },
+    };
+  },
+});
+
+const tableAlignAttributeConfig = {
+  default: null as string | null,
+  parseHTML: (element: HTMLElement) => {
+    const raw =
+      element.getAttribute('data-align') ||
+      element.getAttribute('align') ||
+      element.style?.textAlign ||
+      '';
+    const normalized = raw.trim().toLowerCase();
+    return normalized === 'center' || normalized === 'right' || normalized === 'left' ? normalized : null;
+  },
+  renderHTML: (attributes: { textAlign?: string | null }) => {
+    const align = attributes.textAlign;
+    if (!align || (align !== 'left' && align !== 'center' && align !== 'right')) return {};
+    return {
+      'data-align': align,
+      style: `text-align: ${align}`,
+    };
+  },
+};
+
+const CrystalTableCell = TableCell.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      textAlign: tableAlignAttributeConfig,
+    };
+  },
+});
+
+const CrystalTableHeader = TableHeader.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      textAlign: tableAlignAttributeConfig,
     };
   },
 });
@@ -300,9 +368,42 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
   const [titleInput, setTitleInput] = useState(doc.title);
   const [previewCollapsed, setPreviewCollapsed] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
-  const [imageTip, setImageTip] = useState<string | null>(null);
+  const [imageTip, setImageTip] = useState<{ text: string; tone: 'success' | 'info' | 'warning' } | null>(null);
+  const imageTipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+
+  const [formatPainter, setFormatPainter] = useState<{
+    snapshot: FormatPainterSnapshot;
+    mode: 'single' | 'locked';
+    summary: string;
+  } | null>(null);
+  const formatPainterRef = useRef(formatPainter);
+  formatPainterRef.current = formatPainter;
+  const formatPainterActivatedAtRef = useRef(0);
+
+  const showImageTip = useCallback(
+    (text: string, tone: 'success' | 'info' | 'warning' = 'success', durationMs = 3500) => {
+      if (imageTipTimerRef.current) {
+        clearTimeout(imageTipTimerRef.current);
+        imageTipTimerRef.current = null;
+      }
+      setImageTip({ text, tone });
+      if (durationMs > 0) {
+        imageTipTimerRef.current = setTimeout(() => {
+          imageTipTimerRef.current = null;
+          setImageTip(null);
+        }, durationMs);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    return () => {
+      if (imageTipTimerRef.current) clearTimeout(imageTipTimerRef.current);
+    };
+  }, []);
 
   const [wysiwygHeadings, setWysiwygHeadings] = useState<OutlineHeadingItem[]>([]);
   const [collapsedOutlineKeys, setCollapsedOutlineKeys] = useState<Set<string>>(() => new Set());
@@ -325,6 +426,17 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     canUndo: false,
     canRedo: false,
   });
+  const [splitTableState, setSplitTableState] = useState<ActiveTableState>(EMPTY_TABLE_STATE);
+  const [tableContextMenu, setTableContextMenu] = useState<{
+    x: number;
+    y: number;
+    tableEl?: HTMLTableElement | null;
+  } | null>(null);
+  const [hoveredTableEl, setHoveredTableEl] = useState<HTMLTableElement | null>(null);
+  const tableHandleHoveringRef = useRef(false);
+  const tableHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const modeRef = useRef<EditorViewMode>(mode);
+  modeRef.current = mode;
   const wysiwygBlocksRef = useRef<HTMLElement[]>([]);
   const [wysiwygMarkers, setWysiwygMarkers] = useState<Array<{ line: number; top: number; height: number }>>([]);
   const [activeWysiwygLine, setActiveWysiwygLine] = useState<number | null>(null);
@@ -417,6 +529,9 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     setSplitFormats(EMPTY_ACTIVE_FORMATS);
     setSplitCursor(INITIAL_CURSOR_POSITION);
     setSplitHistoryState({ canUndo: false, canRedo: false });
+    setSplitTableState(EMPTY_TABLE_STATE);
+    setTableContextMenu(null);
+    setHoveredTableEl(null);
   }, [doc.tabId]);
 
   useEffect(() => {
@@ -470,12 +585,13 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         TaskItem.configure({ nested: true }),
         CrystalTable.configure({ resizable: false }),
         TableRow,
-        TableHeader,
-        TableCell,
+        CrystalTableHeader,
+        CrystalTableCell,
         CrystalCustomShortcuts,
       ],
       editorProps: {
         handleClick: (_view, _pos, event) => {
+          if (formatPainterRef.current) return false;
           const target = event.target as HTMLElement | null;
           const linkEl = target?.closest('a') as HTMLAnchorElement | null;
           if (!linkEl) return false;
@@ -528,6 +644,9 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     },
     [doc.tabId]
   );
+
+  const editorRef = useRef(editor);
+  editorRef.current = editor;
 
   function extractEditorHeadings(ed: NonNullable<typeof editor>): OutlineHeadingItem[] {
     const items: OutlineHeadingItem[] = [];
@@ -632,12 +751,13 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         buf
       );
       insertImageToken(saved.relativePath, saved.absolutePath, saved.fileName);
-      setImageTip(
+      showImageTip(
         saved.deduplicated
           ? `命中本地图库去重，已复用 ${saved.relativePath}`
-          : `已保存图片至 ${saved.relativePath}`
+          : `已保存图片至 ${saved.relativePath}`,
+        'success',
+        4000
       );
-      setTimeout(() => setImageTip(null), 4000);
     } catch (err) {
       setImageError((err as Error).message || '图片保存失败');
     } finally {
@@ -703,10 +823,12 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       formats: ActiveMarkdownFormats;
       cursor: CursorPosition;
       history: LiveMarkdownHistoryState;
+      tableState: ActiveTableState;
     }) => {
       setSplitFormats(status.formats);
       setSplitCursor(status.cursor);
       setSplitHistoryState(status.history);
+      setSplitTableState(status.tableState);
     },
     []
   );
@@ -984,6 +1106,308 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     [handleUndo, handleRedo, jumpToLine, jumpToHeadingIndex]
   );
 
+  const clearFormatPainter = useCallback(() => {
+    setFormatPainter(null);
+  }, []);
+
+  const captureWysiwygFormatPainter = useCallback((ed: ReturnType<typeof useEditor>): CaptureFormatResult => {
+    if (!ed || ed.isDestroyed || ed.state.selection.empty) {
+      return { ok: false, reason: 'no_selection' };
+    }
+    if (ed.isActive('codeBlock')) {
+      return {
+        ok: true,
+        snapshot: {
+          heading: 'p',
+          bold: false,
+          italic: false,
+          strike: false,
+          highlight: false,
+          code: false,
+          listType: 'none',
+          blockquote: false,
+          codeBlock: true,
+        },
+      };
+    }
+
+    let heading: HeadingLevelValue = 'p';
+    for (const lvl of [1, 2, 3, 4, 5, 6] as const) {
+      if (ed.isActive('heading', { level: lvl })) {
+        heading = `h${lvl}` as HeadingLevelValue;
+        break;
+      }
+    }
+
+    const blockquote = Boolean(ed.isActive('blockquote'));
+    let listType: FormatPainterListType = 'none';
+    if (ed.isActive('taskList')) listType = 'task';
+    else if (ed.isActive('bulletList')) listType = 'bullet';
+    else if (ed.isActive('orderedList')) listType = 'ordered';
+
+    const { from, to } = ed.state.selection;
+    let sampledMarks: ReadonlySet<string> | null = null;
+    ed.state.doc.nodesBetween(from, to, (node) => {
+      if (sampledMarks) return false;
+      if (node.isText && node.text && node.text.trim().length > 0) {
+        sampledMarks = new Set(node.marks.map((m) => m.type.name));
+        return false;
+      }
+      return undefined;
+    });
+
+    const hasMark = (name: string) =>
+      sampledMarks !== null ? sampledMarks.has(name) : Boolean(ed.isActive(name));
+
+    const code = hasMark('code');
+    const snapshot: FormatPainterSnapshot = {
+      heading,
+      bold: !code && hasMark('bold'),
+      italic: !code && hasMark('italic'),
+      strike: !code && hasMark('strike'),
+      highlight: !code && hasMark('highlight'),
+      code,
+      listType,
+      blockquote,
+      codeBlock: false,
+    };
+
+    if (!hasAnyPaintableFormat(snapshot)) {
+      return { ok: false, reason: 'no_format' };
+    }
+    return { ok: true, snapshot };
+  }, []);
+
+  const applyWysiwygFormatPainter = useCallback(
+    (ed: ReturnType<typeof useEditor>, snapshot: FormatPainterSnapshot): boolean => {
+      if (!ed || ed.isDestroyed) return false;
+      const { empty } = ed.state.selection;
+      if (empty && !hasBlockFormat(snapshot)) return false;
+
+      if (snapshot.codeBlock) {
+        let chain = ed.chain().focus();
+        if (!empty) {
+          chain = chain.unsetBold().unsetItalic().unsetStrike().unsetHighlight().unsetCode();
+        }
+        if (ed.isActive('blockquote')) chain = chain.toggleBlockquote();
+        if (ed.isActive('taskList')) chain = chain.toggleTaskList();
+        else if (ed.isActive('bulletList')) chain = chain.toggleBulletList();
+        else if (ed.isActive('orderedList')) chain = chain.toggleOrderedList();
+        chain.setCodeBlock().run();
+        setToolbarTick((t) => t + 1);
+        return true;
+      }
+
+      const targetInline = hasInlineFormat(snapshot);
+      if (hasBlockFormat(snapshot)) {
+        let chain = ed.chain().focus();
+        if (ed.isActive('codeBlock')) {
+          chain = chain.setParagraph();
+        }
+
+        const currentList: FormatPainterListType = ed.isActive('taskList')
+          ? 'task'
+          : ed.isActive('bulletList')
+            ? 'bullet'
+            : ed.isActive('orderedList')
+              ? 'ordered'
+              : 'none';
+
+        if (snapshot.listType !== currentList) {
+          if (snapshot.listType === 'none') {
+            if (currentList === 'task') chain = chain.toggleTaskList();
+            else if (currentList === 'bullet') chain = chain.toggleBulletList();
+            else if (currentList === 'ordered') chain = chain.toggleOrderedList();
+          } else if (snapshot.listType === 'task') {
+            chain = chain.toggleTaskList();
+          } else if (snapshot.listType === 'bullet') {
+            chain = chain.toggleBulletList();
+          } else if (snapshot.listType === 'ordered') {
+            chain = chain.toggleOrderedList();
+          }
+        }
+
+        if (Boolean(ed.isActive('blockquote')) !== snapshot.blockquote) {
+          chain = chain.toggleBlockquote();
+        }
+
+        if (snapshot.listType === 'none') {
+          if (snapshot.heading === 'p') {
+            if (ed.isActive('heading')) chain = chain.setParagraph();
+          } else {
+            const lvl = Number(snapshot.heading[1]) as 1 | 2 | 3 | 4 | 5 | 6;
+            chain = chain.setHeading({ level: lvl });
+          }
+        }
+
+        chain.run();
+
+        const applyMarksToRange = (selFrom: number, selTo: number, restoreEmptyPos?: number) => {
+          let markChain = ed.chain().focus().setTextSelection({ from: selFrom, to: selTo });
+          if (snapshot.code) {
+            markChain = markChain.unsetBold().unsetItalic().unsetStrike().unsetHighlight().setCode();
+          } else {
+            markChain = markChain.unsetCode();
+            markChain = snapshot.bold ? markChain.setBold() : markChain.unsetBold();
+            markChain = snapshot.italic ? markChain.setItalic() : markChain.unsetItalic();
+            markChain = snapshot.strike ? markChain.setStrike() : markChain.unsetStrike();
+            markChain = snapshot.highlight ? markChain.setHighlight() : markChain.unsetHighlight();
+          }
+          if (typeof restoreEmptyPos === 'number') {
+            markChain = markChain.setTextSelection(restoreEmptyPos);
+          }
+          markChain.run();
+        };
+
+        const postSel = ed.state.selection;
+        if (!postSel.empty) {
+          applyMarksToRange(postSel.from, postSel.to);
+        } else {
+          const { $from } = postSel;
+          const blockStart = $from.start();
+          const blockEnd = $from.end();
+          if (
+            blockEnd > blockStart &&
+            (targetInline ||
+              ed.isActive('bold') ||
+              ed.isActive('italic') ||
+              ed.isActive('strike') ||
+              ed.isActive('highlight') ||
+              ed.isActive('code'))
+          ) {
+            applyMarksToRange(blockStart, blockEnd, postSel.from);
+          }
+        }
+
+        setToolbarTick((t) => t + 1);
+        return true;
+      }
+
+      // Pure inline format snapshot
+      let chain = ed.chain().focus();
+      if (snapshot.code) {
+        chain = chain.unsetBold().unsetItalic().unsetStrike().unsetHighlight().setCode();
+      } else {
+        chain = chain.unsetCode();
+        chain = snapshot.bold ? chain.setBold() : chain.unsetBold();
+        chain = snapshot.italic ? chain.setItalic() : chain.unsetItalic();
+        chain = snapshot.strike ? chain.setStrike() : chain.unsetStrike();
+        chain = snapshot.highlight ? chain.setHighlight() : chain.unsetHighlight();
+      }
+      chain.run();
+      setToolbarTick((t) => t + 1);
+      return true;
+    },
+    []
+  );
+
+  const applyFormatPainterNow = useCallback(() => {
+    const fp = formatPainterRef.current;
+    if (!fp) return;
+    let applied = false;
+    if (modeRef.current === 'split') {
+      applied = Boolean(liveSourceRef.current?.applyFormatPainter(fp.snapshot));
+    } else if (modeRef.current === 'wysiwyg') {
+      applied = applyWysiwygFormatPainter(editorRef.current, fp.snapshot);
+    }
+    if (applied && fp.mode === 'single') {
+      setFormatPainter(null);
+      showImageTip(`已应用格式：${fp.summary}`, 'success', 2200);
+    }
+  }, [applyWysiwygFormatPainter, showImageTip]);
+
+  const handleFormatPainterClick = useCallback(
+    (e: React.MouseEvent<HTMLButtonElement>) => {
+      const current = formatPainterRef.current;
+      if (current) {
+        const elapsed = Date.now() - formatPainterActivatedAtRef.current;
+        if (current.mode === 'single' && (e.detail >= 2 || elapsed < 450)) {
+          setFormatPainter({ ...current, mode: 'locked' });
+          return;
+        }
+        setFormatPainter(null);
+        return;
+      }
+
+      const result: CaptureFormatResult =
+        modeRef.current === 'split'
+          ? (liveSourceRef.current?.captureFormatPainter() ?? { ok: false, reason: 'no_selection' })
+          : captureWysiwygFormatPainter(editorRef.current);
+
+      if (!result.ok) {
+        if (result.reason === 'no_format') {
+          showImageTip('未选中格式：当前选区无可用格式，请先选中带格式的文本', 'warning', 3200);
+        } else {
+          showImageTip('未选中内容：请先选中带格式的文本，再点击格式刷', 'warning', 3200);
+        }
+        return;
+      }
+
+      if (imageTipTimerRef.current) {
+        clearTimeout(imageTipTimerRef.current);
+        imageTipTimerRef.current = null;
+      }
+      setImageTip(null);
+      formatPainterActivatedAtRef.current = Date.now();
+      setFormatPainter({
+        snapshot: result.snapshot,
+        mode: e.detail >= 2 ? 'locked' : 'single',
+        summary: describeFormatPainterSnapshot(result.snapshot) || '自定义格式',
+      });
+    },
+    [captureWysiwygFormatPainter, showImageTip]
+  );
+
+  // Auto-exit format painter on doc switch or mode switch
+  useEffect(() => {
+    setFormatPainter(null);
+  }, [doc.tabId, mode]);
+
+  // Escape exits format painter first (before fullscreen exit)
+  useEffect(() => {
+    if (!formatPainter) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setFormatPainter(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [formatPainter]);
+
+  // Apply format painter on mouseup inside WYSIWYG editor
+  useEffect(() => {
+    if (!formatPainter || mode !== 'wysiwyg') return;
+    const container = editorContainerRef.current;
+    if (!container) return;
+    let startedInEditor = false;
+    let rafId: number | null = null;
+
+    const onMouseDown = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      startedInEditor = true;
+    };
+    const onMouseUp = () => {
+      if (!startedInEditor) return;
+      startedInEditor = false;
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        applyFormatPainterNow();
+      });
+    };
+
+    container.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('mouseup', onMouseUp);
+    return () => {
+      container.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('mouseup', onMouseUp);
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    };
+  }, [formatPainter, mode, applyFormatPainterNow]);
+
   const currentHeadingValue = useMemo(() => {
     if (mode === 'split') {
       return splitFormats.heading;
@@ -993,7 +1417,163 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       if (editor.isActive('heading', { level: lvl })) return `h${lvl}`;
     }
     return 'p';
-  }, [mode, editor, editor?.state.selection, splitFormats.heading]);
+  }, [mode, editor, editor?.state.selection, splitFormats.heading, toolbarTick]);
+
+  const activeTableState = useMemo<ActiveTableState>(() => {
+    if (mode === 'preview') return EMPTY_TABLE_STATE;
+    if (mode === 'split') return splitTableState;
+    return getWysiwygTableState(editor);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, splitTableState, editor, toolbarTick]);
+
+  const activeWysiwygTableEl = useMemo<HTMLTableElement | null>(() => {
+    if (mode !== 'wysiwyg' || !editor || editor.isDestroyed) return null;
+    if (hoveredTableEl && hoveredTableEl.isConnected) return hoveredTableEl;
+    if (!activeTableState.inTable) return null;
+    try {
+      const domNode = editor.view.domAtPos(editor.state.selection.from).node;
+      const tbl =
+        domNode instanceof HTMLElement ? domNode.closest('table') : domNode.parentElement?.closest('table');
+      return tbl instanceof HTMLTableElement ? tbl : null;
+    } catch {
+      return null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, editor, hoveredTableEl, activeTableState.inTable, toolbarTick]);
+
+  useEffect(() => {
+    return () => {
+      if (tableHideTimerRef.current) clearTimeout(tableHideTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    setTableContextMenu(null);
+    setHoveredTableEl(null);
+  }, [mode, doc.tabId]);
+
+  const serializeTableWithTurndown = useCallback((tableEl: HTMLTableElement) => {
+    const td = createTurndown(docPathRef.current);
+    return serializeTableElementToMarkdown(tableEl, (cellHtml) => td.turndown(cellHtml));
+  }, []);
+
+  const handleInsertTableGrid = useCallback((rows: number, cols: number) => {
+    if (modeRef.current === 'wysiwyg') {
+      editorRef.current?.chain().focus().insertTable({ rows, cols, withHeaderRow: true }).run();
+    } else if (modeRef.current === 'split') {
+      liveSourceRef.current?.insertTableGrid(rows, cols);
+    }
+  }, []);
+
+  const handleTableAction = useCallback(
+    (action: TableActionId) => {
+      const activeMode = modeRef.current;
+      let res: { ok: boolean; copiedText?: string; message?: string } = { ok: false };
+
+      if (activeMode === 'wysiwyg' && editorRef.current && !editorRef.current.isDestroyed) {
+        res = runWysiwygTableAction(editorRef.current, action, {
+          tableEl: tableContextMenu?.tableEl || activeWysiwygTableEl,
+          serializeTable: serializeTableWithTurndown,
+        });
+        if (res.ok && action !== 'copyMarkdown') {
+          setToolbarTick((t) => t + 1);
+        }
+      } else if (activeMode === 'split') {
+        res = liveSourceRef.current?.runTableAction(action) || { ok: false };
+      }
+
+      if (res.copiedText) {
+        if (navigator.clipboard?.writeText) {
+          navigator.clipboard
+            .writeText(res.copiedText)
+            .then(() => showImageTip(res.message || '已复制表格 Markdown', 'success', 2600))
+            .catch(() => showImageTip('复制失败，请检查系统剪贴板权限', 'warning', 3200));
+        } else {
+          showImageTip('当前环境不支持自动复制剪贴板', 'warning', 3200);
+        }
+      } else if (res.ok && res.message) {
+        showImageTip(res.message, 'info', 2200);
+      }
+    },
+    [activeWysiwygTableEl, serializeTableWithTurndown, showImageTip, tableContextMenu?.tableEl]
+  );
+
+  const handleAppendRowEdge = useCallback((tableEl: HTMLTableElement) => {
+    if (!editorRef.current || editorRef.current.isDestroyed) return;
+    if (appendRowAtTableBottom(editorRef.current, tableEl)) {
+      setToolbarTick((t) => t + 1);
+    }
+  }, []);
+
+  const handleAppendColEdge = useCallback((tableEl: HTMLTableElement) => {
+    if (!editorRef.current || editorRef.current.isDestroyed) return;
+    if (appendColAtTableRight(editorRef.current, tableEl)) {
+      setToolbarTick((t) => t + 1);
+    }
+  }, []);
+
+  const handleEditorMouseMove = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (modeRef.current !== 'wysiwyg') return;
+      const target = e.target as HTMLElement | null;
+      const tbl = target?.closest('.ProseMirror table');
+      if (tbl instanceof HTMLTableElement) {
+        if (tableHideTimerRef.current) {
+          clearTimeout(tableHideTimerRef.current);
+          tableHideTimerRef.current = null;
+        }
+        setHoveredTableEl((prev) => (prev === tbl ? prev : tbl));
+      } else if (!tableHandleHoveringRef.current && hoveredTableEl) {
+        if (!tableHideTimerRef.current) {
+          tableHideTimerRef.current = setTimeout(() => {
+            tableHideTimerRef.current = null;
+            if (!tableHandleHoveringRef.current) setHoveredTableEl(null);
+          }, 120);
+        }
+      }
+    },
+    [hoveredTableEl]
+  );
+
+  const handleEditorMouseLeave = useCallback(() => {
+    if (tableHideTimerRef.current) clearTimeout(tableHideTimerRef.current);
+    tableHideTimerRef.current = setTimeout(() => {
+      tableHideTimerRef.current = null;
+      if (!tableHandleHoveringRef.current) setHoveredTableEl(null);
+    }, 120);
+  }, []);
+
+  const handleTableHandleKeepAlive = useCallback((hovering: boolean) => {
+    tableHandleHoveringRef.current = hovering;
+    if (hovering && tableHideTimerRef.current) {
+      clearTimeout(tableHideTimerRef.current);
+      tableHideTimerRef.current = null;
+    } else if (!hovering) {
+      tableHideTimerRef.current = setTimeout(() => {
+        tableHideTimerRef.current = null;
+        if (!tableHandleHoveringRef.current) setHoveredTableEl(null);
+      }, 120);
+    }
+  }, []);
+
+  const handleWysiwygContextMenu = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    if (modeRef.current !== 'wysiwyg' || e.shiftKey) return;
+    const target = e.target as HTMLElement | null;
+    const cellEl = target?.closest('.ProseMirror td, .ProseMirror th');
+    if (!(cellEl instanceof HTMLTableCellElement)) return;
+    const ed = editorRef.current;
+    if (!ed || ed.isDestroyed) return;
+    focusCellFromDomElement(ed, cellEl);
+    setToolbarTick((t) => t + 1);
+    e.preventDefault();
+    e.stopPropagation();
+    const tbl = cellEl.closest('table');
+    setTableContextMenu({
+      x: e.clientX,
+      y: e.clientY,
+      tableEl: tbl instanceof HTMLTableElement ? tbl : null,
+    });
+  }, []);
 
   function handleHeadingSelect(val: string) {
     if (mode === 'split') {
@@ -1487,8 +2067,10 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                 data-wiki-format-toolbar="true"
                 className={`lj-editor-sticky-toolbar ${
                   isFullscreen ? 'lj-editor-sticky-toolbar-fullscreen' : ''
-                } flex flex-wrap items-center gap-1 rounded-lg border border-gray-200 bg-gray-50 px-2 py-1.5 text-xs shadow-sm`}
+                }`}
               >
+                <div className="overflow-hidden rounded-lg border border-gray-200 bg-gray-50 shadow-sm">
+                  <div className="flex flex-wrap items-center gap-1 px-2 py-1.5 text-xs">
                 <FloatingTooltip label="撤销" shortcut={formatShortcut(isMac, 'Mod+Z')} placement="top">
                   <button
                     type="button"
@@ -1511,6 +2093,35 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                     className="rounded p-1.5 text-gray-600 transition hover:bg-white hover:text-gray-900 disabled:opacity-35 disabled:hover:bg-transparent"
                   >
                     <Redo2 className="h-3.5 w-3.5" />
+                  </button>
+                </FloatingTooltip>
+
+                <FloatingTooltip
+                  label={
+                    !formatPainter
+                      ? '格式刷（单击刷一次，双击连续刷）'
+                      : formatPainter.mode === 'locked'
+                        ? `格式刷连续模式：${formatPainter.summary}（点击或按 Esc 退出）`
+                        : `格式刷已开启：${formatPainter.summary}（双击可连续刷，点击或按 Esc 退出）`
+                  }
+                  placement="top"
+                >
+                  <button
+                    type="button"
+                    aria-label="格式刷"
+                    aria-pressed={Boolean(formatPainter)}
+                    data-format-painter-mode={formatPainter ? formatPainter.mode : 'off'}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={handleFormatPainterClick}
+                    className={`inline-flex items-center justify-center rounded p-1.5 transition ${
+                      formatPainter?.mode === 'locked'
+                        ? 'bg-blue-600 text-white ring-2 ring-blue-300'
+                        : formatPainter
+                          ? 'bg-blue-100 text-blue-700 ring-1 ring-blue-300'
+                          : 'text-gray-700 hover:bg-white hover:text-gray-900'
+                    }`}
+                  >
+                    <PaintRoller className="h-3.5 w-3.5" />
                   </button>
                 </FloatingTooltip>
 
@@ -1686,21 +2297,6 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                         : liveSourceRef.current?.toggleCodeBlock('// 代码内容'),
                   },
                   {
-                    label: '插入表格',
-                    shortcut: formatShortcut(isMac, 'Mod+Alt+T'),
-                    icon: <TableIcon className="h-3.5 w-3.5" />,
-                    active:
-                      mode === 'wysiwyg'
-                        ? Boolean(editor?.isActive('table'))
-                        : splitFormats.table,
-                    onClick: () =>
-                      mode === 'wysiwyg'
-                        ? editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
-                        : liveSourceRef.current?.insertBlock(
-                            '| 列1 | 列2 | 列3 |\n| --- | --- | --- |\n| 内容 | 内容 | 内容 |'
-                          ),
-                  },
-                  {
                     label: '分割线 (---)',
                     shortcut: formatShortcut(isMac, 'Mod+Alt+H'),
                     icon: <Minus className="h-3.5 w-3.5" />,
@@ -1725,6 +2321,14 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                     </button>
                   </FloatingTooltip>
                 ))}
+
+                <TableGridPickerPopover
+                  tableState={activeTableState}
+                  mode={mode === 'split' ? 'split' : 'wysiwyg'}
+                  shortcut={formatShortcut(isMac, 'Mod+Alt+T')}
+                  onInsertTable={handleInsertTableGrid}
+                  onTableAction={handleTableAction}
+                />
 
                 <span className="mx-0.5 h-4 w-px bg-gray-200" aria-hidden="true" />
 
@@ -1812,6 +2416,14 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                   )}
                   {zoomControls}
                 </div>
+                </div>
+                <TableContextualToolbar
+                  tableState={activeTableState}
+                  mode={mode === 'split' ? 'split' : 'wysiwyg'}
+                  isMacPlatform={isMac}
+                  onAction={handleTableAction}
+                />
+                </div>
               </div>
             )}
 
@@ -1827,9 +2439,42 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
               </div>
             )}
 
+            {formatPainter && mode !== 'preview' && (
+              <div
+                data-format-painter-banner="true"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1 text-[11px] text-blue-800"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <PaintRoller className="h-3.5 w-3.5 shrink-0 text-blue-600" />
+                  <span>
+                    {formatPainter.mode === 'locked' ? '格式刷连续模式' : '格式刷已开启'}：
+                    <strong>{formatPainter.summary}</strong>
+                    <span className="ml-1.5 text-blue-600">
+                      （{hasBlockFormat(formatPainter.snapshot) ? '选中文字或点击目标行即可套用' : '划选目标文字即可套用'}）
+                    </span>
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={clearFormatPainter}
+                  className="rounded border border-blue-200 bg-white px-2 py-0.5 text-[11px] font-medium text-blue-700 hover:bg-blue-100"
+                >
+                  退出 (Esc)
+                </button>
+              </div>
+            )}
+
             {imageTip && (
-              <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] text-emerald-800">
-                {imageTip}
+              <div
+                className={`rounded-lg border px-3 py-1.5 text-[11px] ${
+                  imageTip.tone === 'warning'
+                    ? 'border-amber-200 bg-amber-50 text-amber-800'
+                    : imageTip.tone === 'info'
+                      ? 'border-blue-200 bg-blue-50 text-blue-800'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                }`}
+              >
+                {imageTip.text}
               </div>
             )}
 
@@ -1879,11 +2524,32 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                   )}
                   <div
                     ref={editorContainerRef}
-                    className={`min-w-0 flex-1 p-4 [&_.ProseMirror_img]:my-2 [&_.ProseMirror_img]:max-w-full [&_.ProseMirror_img]:rounded-lg [&_.ProseMirror_img]:border [&_.ProseMirror_img]:border-gray-200 ${
+                    onMouseMove={handleEditorMouseMove}
+                    onMouseLeave={handleEditorMouseLeave}
+                    onContextMenu={handleWysiwygContextMenu}
+                    className={`relative min-w-0 flex-1 py-4 pl-4 pr-7 pb-6 [&_.ProseMirror_img]:my-2 [&_.ProseMirror_img]:max-w-full [&_.ProseMirror_img]:rounded-lg [&_.ProseMirror_img]:border [&_.ProseMirror_img]:border-gray-200 ${
                       isFullscreen ? '[&_.ProseMirror]:min-h-[65vh]' : '[&_.ProseMirror]:min-h-[420px]'
-                    }`}
+                    } ${formatPainter ? 'lj-format-painter-active' : ''}`}
                   >
                     <EditorContent editor={editor} />
+                    {!formatPainter && (
+                      <TableEdgeQuickHandles
+                        containerRef={editorContainerRef}
+                        activeTableEl={activeWysiwygTableEl}
+                        visible={Boolean(activeWysiwygTableEl)}
+                        onAppendRow={handleAppendRowEdge}
+                        onAppendCol={handleAppendColEdge}
+                        onOpenMenu={(tableEl, anchor) => {
+                          const firstCell = tableEl.querySelector('td, th');
+                          if (firstCell instanceof HTMLTableCellElement && editor && !activeTableState.inTable) {
+                            focusCellFromDomElement(editor, firstCell);
+                            setToolbarTick((t) => t + 1);
+                          }
+                          setTableContextMenu({ x: anchor.x, y: anchor.y, tableEl });
+                        }}
+                        onKeepAlive={handleTableHandleKeepAlive}
+                      />
+                    )}
                   </div>
                 </div>
               )}
@@ -1902,8 +2568,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                       editorZoom={editorZoom}
                       previewCollapsed={previewCollapsed}
                       isMacPlatform={isMac}
+                      formatPainterActive={Boolean(formatPainter)}
+                      onFormatPainterMouseUp={applyFormatPainterNow}
                       onChange={(nextMd) => onContentChangeRef.current(nextMd)}
                       onStatusChange={handleSplitStatusChange}
+                      onTableContextMenu={(pos) => setTableContextMenu({ x: pos.x, y: pos.y })}
                       onNavigateLink={handleSplitNavigateLink}
                       onUploadImage={(file) => void saveAndInsertLocalImage(file)}
                       onTriggerImagePicker={() => imageInputRef.current?.click()}
@@ -1955,6 +2624,15 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                 />
               )}
             </div>
+            <TableContextMenu
+              open={Boolean(tableContextMenu && mode !== 'preview' && activeTableState.inTable)}
+              position={tableContextMenu ? { x: tableContextMenu.x, y: tableContextMenu.y } : null}
+              tableState={activeTableState}
+              mode={mode === 'split' ? 'split' : 'wysiwyg'}
+              isMacPlatform={isMac}
+              onAction={handleTableAction}
+              onClose={() => setTableContextMenu(null)}
+            />
           </div>
         </div>
       </div>

@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  applyFormatPainterSnapshot,
   continueMarkdownListOnEnter,
+  describeFormatPainterSnapshot,
   detectActiveMarkdownFormats,
+  extractFormatPainterSnapshot,
   findLinkTargetAtOffset,
   getCursorPosition,
   indentMarkdownLines,
@@ -14,6 +17,7 @@ import {
   renderSafeInlineMarkdownHtml,
   setHeadingLevel,
   splitGfmTableRow,
+  stripInlineFormattingMarkers,
   toggleCodeBlock,
   toggleInlineFormat,
   toggleLinePrefix,
@@ -194,4 +198,117 @@ test('renderSafeInlineMarkdownHtml escapes XSS and renders CrystalMD wikilinks a
   assert.match(html, /href="https:\/\/example\.com" target="_blank" rel="noopener noreferrer"/);
   assert.ok(!html.includes('<script>'));
   assert.match(html, /&lt;script&gt;x&lt;\/script&gt;/);
+});
+
+test('extractFormatPainterSnapshot distinguishes no_selection, no_format, inline, and block formats', () => {
+  const doc = [
+    '## **标题加粗**',
+    '普通文字 ***粗斜*** ==高亮== ~~删除~~ `code`',
+    '- [ ] 待办项',
+    '- 无序项',
+    '1. 有序项',
+    '> 引用',
+    '```ts',
+    'const a = 1;',
+    '```',
+  ].join('\n');
+
+  // Collapsed cursor inside heading / bold must report no_selection
+  assert.deepEqual(extractFormatPainterSnapshot(doc, 0, 0), { ok: false, reason: 'no_selection' });
+  const boldWord = doc.indexOf('标题加粗');
+  assert.deepEqual(extractFormatPainterSnapshot(doc, boldWord, boldWord), { ok: false, reason: 'no_selection' });
+
+  // Selecting plain text with no formatting reports no_format
+  const plainIdx = doc.indexOf('普通文字');
+  assert.deepEqual(extractFormatPainterSnapshot(doc, plainIdx, plainIdx + 4), { ok: false, reason: 'no_format' });
+
+  // Selecting heading line with inline bold captures both heading and bold
+  const line1End = doc.indexOf('\n');
+  const hCap = extractFormatPainterSnapshot(doc, 0, line1End);
+  assert.ok(hCap.ok);
+  assert.equal(hCap.snapshot.heading, 'h2');
+  assert.equal(hCap.snapshot.bold, true);
+  assert.equal(describeFormatPainterSnapshot(hCap.snapshot), 'H2 二级标题 + 加粗');
+
+  // Inline bold+italic (including surrounding ***)
+  const biIdx = doc.indexOf('***粗斜***');
+  const biCap = extractFormatPainterSnapshot(doc, biIdx, biIdx + '***粗斜***'.length);
+  assert.ok(biCap.ok);
+  assert.equal(biCap.snapshot.bold, true);
+  assert.equal(biCap.snapshot.italic, true);
+  assert.equal(describeFormatPainterSnapshot(biCap.snapshot), '加粗 + 斜体');
+
+  // Highlight, strike, inline code
+  const hlIdx = doc.indexOf('高亮');
+  const hlCap = extractFormatPainterSnapshot(doc, hlIdx, hlIdx + 2);
+  assert.ok(hlCap.ok && hlCap.snapshot.highlight);
+
+  const delIdx = doc.indexOf('删除');
+  const delCap = extractFormatPainterSnapshot(doc, delIdx, delIdx + 2);
+  assert.ok(delCap.ok && delCap.snapshot.strike);
+
+  const codeIdx = doc.indexOf('code');
+  const codeCap = extractFormatPainterSnapshot(doc, codeIdx, codeIdx + 4);
+  assert.ok(codeCap.ok && codeCap.snapshot.code && !codeCap.snapshot.bold);
+
+  // Block formats: task / bullet / ordered / quote / codeBlock
+  const taskIdx = doc.indexOf('待办项');
+  const taskCap = extractFormatPainterSnapshot(doc, taskIdx, taskIdx + 3);
+  assert.ok(taskCap.ok && taskCap.snapshot.listType === 'task');
+
+  const ulIdx = doc.indexOf('无序项');
+  const ulCap = extractFormatPainterSnapshot(doc, ulIdx, ulIdx + 3);
+  assert.ok(ulCap.ok && ulCap.snapshot.listType === 'bullet');
+
+  const olIdx = doc.indexOf('有序项');
+  const olCap = extractFormatPainterSnapshot(doc, olIdx, olIdx + 3);
+  assert.ok(olCap.ok && olCap.snapshot.listType === 'ordered');
+
+  const qIdx = doc.indexOf('引用');
+  const qCap = extractFormatPainterSnapshot(doc, qIdx, qIdx + 2);
+  assert.ok(qCap.ok && qCap.snapshot.blockquote);
+
+  const cbIdx = doc.indexOf('const a');
+  const cbCap = extractFormatPainterSnapshot(doc, cbIdx, cbIdx + 7);
+  assert.ok(cbCap.ok && cbCap.snapshot.codeBlock);
+  assert.equal(describeFormatPainterSnapshot(cbCap.snapshot), '代码块');
+});
+
+test('applyFormatPainterSnapshot applies inline and block formats and preserves CrystalMD wikilinks', () => {
+  // Strip inline formatting while preserving [[target|label]] and [[target]]
+  assert.equal(stripInlineFormattingMarkers('**粗** [[设计稿|UI]] [[纯双链]]'), '粗 [[设计稿|UI]] [[纯双链]]');
+
+  // Replace existing bold with italic (expand outer markers)
+  const italicCap = extractFormatPainterSnapshot('*源*', 1, 2);
+  assert.ok(italicCap.ok);
+  const replaced = applyFormatPainterSnapshot('前 **hello** 后', 4, 9, italicCap.snapshot);
+  assert.equal(replaced.text, '前 *hello* 后');
+
+  // Preserve links and whitespace when applying inline format
+  const hlCap = extractFormatPainterSnapshot('==亮==', 2, 3);
+  assert.ok(hlCap.ok);
+  const withLink = applyFormatPainterSnapshot('查看 [文档](https://a.com) ', 0, 23, hlCap.snapshot);
+  assert.equal(withLink.text, '==查看 [文档](https://a.com)== ');
+
+  // Multi-line inline format preserves leading block prefixes
+  const multiInline = applyFormatPainterSnapshot('## 标题\n- 条目', 0, 12, hlCap.snapshot);
+  assert.equal(multiInline.text, '## ==标题==\n- ==条目==');
+
+  // Apply block format (heading + bold) via collapsed click
+  const h2BoldCap = extractFormatPainterSnapshot('## **源标题**', 0, 11);
+  assert.ok(h2BoldCap.ok);
+  const toH2Bold = applyFormatPainterSnapshot('普通目标行', 2, 2, h2BoldCap.snapshot);
+  assert.equal(toH2Bold.text, '## **普通目标行**');
+
+  // Apply ordered list across multiple lines
+  const olCap = extractFormatPainterSnapshot('1. 第一项', 3, 6);
+  assert.ok(olCap.ok);
+  const toOl = applyFormatPainterSnapshot('- A\n- B', 0, 7, olCap.snapshot);
+  assert.equal(toOl.text, '1. A\n2. B');
+
+  // Apply code block across lines
+  const cbCap = extractFormatPainterSnapshot('```\nx\n```', 4, 5);
+  assert.ok(cbCap.ok);
+  const toCb = applyFormatPainterSnapshot('line1\nline2', 0, 11, cbCap.snapshot);
+  assert.equal(toCb.text, '```\nline1\nline2\n```');
 });

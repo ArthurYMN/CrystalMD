@@ -1216,3 +1216,421 @@ export function renderSafeInlineMarkdownHtml(raw: string): string {
 
   return out;
 }
+
+export type FormatPainterListType = 'none' | 'bullet' | 'ordered' | 'task';
+
+export interface FormatPainterSnapshot {
+  heading: HeadingLevelValue;
+  bold: boolean;
+  italic: boolean;
+  strike: boolean;
+  highlight: boolean;
+  code: boolean;
+  listType: FormatPainterListType;
+  blockquote: boolean;
+  codeBlock: boolean;
+}
+
+export type CaptureFormatResult =
+  | { ok: true; snapshot: FormatPainterSnapshot }
+  | { ok: false; reason: 'no_selection' | 'no_format' };
+
+export const EMPTY_FORMAT_PAINTER_SNAPSHOT: FormatPainterSnapshot = {
+  heading: 'p',
+  bold: false,
+  italic: false,
+  strike: false,
+  highlight: false,
+  code: false,
+  listType: 'none',
+  blockquote: false,
+  codeBlock: false,
+};
+
+export function hasBlockFormat(snapshot: FormatPainterSnapshot): boolean {
+  return (
+    snapshot.heading !== 'p' ||
+    snapshot.listType !== 'none' ||
+    snapshot.blockquote ||
+    snapshot.codeBlock
+  );
+}
+
+export function hasInlineFormat(snapshot: FormatPainterSnapshot): boolean {
+  return (
+    snapshot.bold ||
+    snapshot.italic ||
+    snapshot.strike ||
+    snapshot.highlight ||
+    snapshot.code
+  );
+}
+
+export function hasAnyPaintableFormat(snapshot: FormatPainterSnapshot): boolean {
+  return hasBlockFormat(snapshot) || hasInlineFormat(snapshot);
+}
+
+const HEADING_LABEL_MAP: Record<Exclude<HeadingLevelValue, 'p'>, string> = {
+  h1: 'H1 一级标题',
+  h2: 'H2 二级标题',
+  h3: 'H3 三级标题',
+  h4: 'H4 四级标题',
+  h5: 'H5 五级标题',
+  h6: 'H6 六级标题',
+};
+
+export function describeFormatPainterSnapshot(snapshot: FormatPainterSnapshot): string {
+  const parts: string[] = [];
+  if (snapshot.codeBlock) {
+    parts.push('代码块');
+    return parts.join(' + ');
+  }
+  if (snapshot.heading !== 'p') {
+    parts.push(HEADING_LABEL_MAP[snapshot.heading]);
+  }
+  if (snapshot.blockquote) parts.push('引用块');
+  if (snapshot.listType === 'task') parts.push('待办列表');
+  else if (snapshot.listType === 'bullet') parts.push('无序列表');
+  else if (snapshot.listType === 'ordered') parts.push('有序列表');
+  if (snapshot.code) parts.push('行内代码');
+  else {
+    if (snapshot.bold) parts.push('加粗');
+    if (snapshot.italic) parts.push('斜体');
+    if (snapshot.strike) parts.push('删除线');
+    if (snapshot.highlight) parts.push('高亮');
+  }
+  return parts.join(' + ');
+}
+
+const LEADING_BLOCK_PREFIX_RE =
+  /^(\s*(?:>\s?)*(?:\s*(?:[-*+]\s+\[(?: |x|X)\]\s+|[-*+]\s+|\d+\.\s+)|#{1,6}\s+)?)/;
+
+function detectLineListType(line: string): FormatPainterListType {
+  const strippedQuote = line.replace(/^\s*(?:>\s?)+/, '');
+  if (/^\s*[-*+]\s+\[(?: |x|X)\](?:\s|$)/.test(strippedQuote)) return 'task';
+  if (/^\s*[-*+]\s+/.test(strippedQuote)) return 'bullet';
+  if (/^\s*\d+\.\s+/.test(strippedQuote)) return 'ordered';
+  return 'none';
+}
+
+export function extractFormatPainterSnapshot(
+  doc: string,
+  from: number,
+  to: number
+): CaptureFormatResult {
+  const { start, end } = normalizeSelection(doc, from, to);
+  if (start === end) {
+    return { ok: false, reason: 'no_selection' };
+  }
+
+  const lines = doc.split('\n');
+  const lineOffsets: number[] = [];
+  let running = 0;
+  for (const ln of lines) {
+    lineOffsets.push(running);
+    running += ln.length + 1;
+  }
+
+  const startLineInfo = getLineInfoAt(doc, start);
+  const effectiveEnd = end > start && doc[end - 1] === '\n' ? end - 1 : end;
+  const endLineInfo = getLineInfoAt(doc, effectiveEnd);
+
+  // Choose first non-empty line covered by selection (fallback to start line)
+  let targetLineIdx = startLineInfo.index;
+  for (let idx = startLineInfo.index; idx <= endLineInfo.index; idx++) {
+    if (lines[idx].trim().length > 0) {
+      targetLineIdx = idx;
+      break;
+    }
+  }
+
+  if (isInsideFencedCodeBlock(lines, targetLineIdx)) {
+    return {
+      ok: true,
+      snapshot: { ...EMPTY_FORMAT_PAINTER_SNAPSHOT, codeBlock: true },
+    };
+  }
+
+  const lineText = lines[targetLineIdx];
+  const lineStart = lineOffsets[targetLineIdx];
+  const lineEnd = lineStart + lineText.length;
+
+  const heading = detectLineHeading(lineText);
+  const blockquote = /^\s*>\s?/.test(lineText);
+  const listType = detectLineListType(lineText);
+
+  let relStart = Math.max(0, start - lineStart);
+  let relEnd = Math.min(lineText.length, Math.max(relStart, end > lineEnd ? lineText.length : end - lineStart));
+
+  // Trim leading/trailing whitespace within the selected line segment
+  while (relStart < relEnd && /\s/.test(lineText[relStart])) relStart++;
+  while (relEnd > relStart && /\s/.test(lineText[relEnd - 1])) relEnd--;
+
+  // Advance past leading block prefix if selection starts inside it
+  const blockPrefixMatch = LEADING_BLOCK_PREFIX_RE.exec(lineText);
+  const blockPrefixLen = blockPrefixMatch ? blockPrefixMatch[1].length : 0;
+  if (relStart < blockPrefixLen) {
+    relStart = blockPrefixLen;
+    while (relStart < relEnd && /\s/.test(lineText[relStart])) relStart++;
+  }
+
+  let bold = false;
+  let italic = false;
+  let strike = false;
+  let highlight = false;
+  let code = false;
+
+  if (relStart < relEnd) {
+    // Skip leading inline syntax tokens so selecting `***bolditalic***` samples an inner character
+    let samplePos = relStart;
+    while (samplePos < relEnd && /[*~=`]/.test(lineText[samplePos])) {
+      samplePos++;
+    }
+    if (samplePos >= relEnd) samplePos = relStart;
+
+    code = isSelectionWrappedByLineSpan(lineText, samplePos, samplePos, '`') !== null;
+    if (!code) {
+      bold = isSelectionWrappedByLineSpan(lineText, samplePos, samplePos, '**') !== null;
+      italic = isSelectionWrappedByLineSpan(lineText, samplePos, samplePos, '*') !== null;
+      strike = isSelectionWrappedByLineSpan(lineText, samplePos, samplePos, '~~') !== null;
+      highlight = isSelectionWrappedByLineSpan(lineText, samplePos, samplePos, '==') !== null;
+    }
+  }
+
+  const snapshot: FormatPainterSnapshot = {
+    heading,
+    bold,
+    italic,
+    strike,
+    highlight,
+    code,
+    listType,
+    blockquote,
+    codeBlock: false,
+  };
+
+  if (!hasAnyPaintableFormat(snapshot)) {
+    return { ok: false, reason: 'no_format' };
+  }
+
+  return { ok: true, snapshot };
+}
+
+export function stripInlineFormattingMarkers(text: string): string {
+  const placeholders: string[] = [];
+  const stash = (raw: string): string => {
+    const token = `\u0000FP${placeholders.length}\u0000`;
+    placeholders.push(raw);
+    return token;
+  };
+
+  let out = String(text ?? '');
+
+  // Preserve CrystalMD wiki links, images, and markdown links
+  out = out.replace(/\[\[[^\]]+\]\]/g, (m) => stash(m));
+  out = out.replace(/!?\[[^\]]*\]\([^)\s]+(?:\s+"[^"]*")?\)/g, (m) => stash(m));
+
+  for (let pass = 0; pass < 5; pass++) {
+    const prev = out;
+    out = out
+      .replace(/`([^`\n]+)`/g, '$1')
+      .replace(/==([^=\n]+)==/g, '$1')
+      .replace(/~~([^~\n]+)~~/g, '$1')
+      .replace(/\*\*\*([^*\n]+)\*\*\*/g, '$1')
+      .replace(/(?<!\*)\*\*([^*\n]+)\*\*(?!\*)/g, '$1')
+      .replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, '$1');
+    if (out === prev) break;
+  }
+
+  out = out.replace(/\u0000FP(\d+)\u0000/g, (_m, idx) => placeholders[Number(idx)] ?? '');
+  return out;
+}
+
+export function wrapWithInlineFormatSnapshot(
+  text: string,
+  snapshot: FormatPainterSnapshot
+): string {
+  const match = /^(\s*)([\s\S]*?)(\s*)$/.exec(text);
+  const lead = match ? match[1] : '';
+  const core = match ? match[2] : text;
+  const trail = match ? match[3] : '';
+  if (!core) return text;
+
+  let out = stripInlineFormattingMarkers(core);
+  if (!hasInlineFormat(snapshot)) {
+    return `${lead}${out}${trail}`;
+  }
+
+  if (snapshot.code) {
+    return `${lead}\`${out}\`${trail}`;
+  }
+
+  if (snapshot.bold && snapshot.italic) {
+    out = `***${out}***`;
+  } else if (snapshot.bold) {
+    out = `**${out}**`;
+  } else if (snapshot.italic) {
+    out = `*${out}*`;
+  }
+
+  if (snapshot.strike) {
+    out = `~~${out}~~`;
+  }
+  if (snapshot.highlight) {
+    out = `==${out}==`;
+  }
+
+  return `${lead}${out}${trail}`;
+}
+
+function expandSelectionAcrossOuterInlineMarkers(
+  doc: string,
+  start: number,
+  end: number
+): { start: number; end: number } {
+  let s = start;
+  let e = end;
+  const lineStart = getLineStart(doc, s);
+  const lineEnd = getLineEnd(doc, e);
+
+  for (let pass = 0; pass < 5; pass++) {
+    let expanded = false;
+    // Check symmetric 2-char and 1-char markers using outer boundary logic
+    const markers: InlineFormatMarker[] = ['~~', '==', '**', '*', '`'];
+    for (const m of markers) {
+      const mLen = m.length;
+      if (s - mLen >= lineStart && e + mLen <= lineEnd && hasOuterMarker(doc, s, e, m)) {
+        s -= mLen;
+        e += mLen;
+        expanded = true;
+        break;
+      }
+    }
+    if (!expanded) break;
+  }
+
+  return { start: s, end: e };
+}
+
+export function applyFormatPainterSnapshot(
+  doc: string,
+  from: number,
+  to: number,
+  snapshot: FormatPainterSnapshot
+): TextEditResult {
+  const { start, end } = normalizeSelection(doc, from, to);
+  if (!hasAnyPaintableFormat(snapshot)) {
+    return { text: doc, selectionStart: start, selectionEnd: end };
+  }
+
+  // Case 1: Code block snapshot
+  if (snapshot.codeBlock) {
+    const lines = doc.split('\n');
+    const startLineInfo = getLineInfoAt(doc, start);
+    if (isInsideFencedCodeBlock(lines, startLineInfo.index)) {
+      return { text: doc, selectionStart: start, selectionEnd: end };
+    }
+    const { blockStart, blockEnd, lines: spanLines } = getSelectedLineSpan(doc, start, end);
+    const wrapped = `\`\`\`\n${spanLines.join('\n')}\n\`\`\``;
+    const nextText = doc.slice(0, blockStart) + wrapped + doc.slice(blockEnd);
+    return {
+      text: nextText,
+      selectionStart: blockStart + 4,
+      selectionEnd: blockStart + wrapped.length - 4,
+    };
+  }
+
+  // Case 2: Block-level format snapshot (heading, list, quote, possibly combined with inline)
+  if (hasBlockFormat(snapshot)) {
+    const { blockStart, blockEnd, lines: spanLines } = getSelectedLineSpan(doc, start, end);
+    const nonEmptyIndices = spanLines
+      .map((l, i) => (l.trim().length > 0 ? i : -1))
+      .filter((i) => i >= 0);
+
+    let orderedSeq = 1;
+    const nextLines = spanLines.map((line, idx) => {
+      if (nonEmptyIndices.length > 0 && line.trim().length === 0) return line;
+
+      // Strip existing quote, list, and heading prefixes cleanly
+      let body = line.replace(/^\s*(?:>\s?)+/, '');
+      body = body.replace(LIST_PREFIX_RE, '');
+      body = body.replace(/^\s*#{1,6}\s+/, '');
+      body = body.trimStart();
+
+      const formattedBody = hasInlineFormat(snapshot)
+        ? wrapWithInlineFormatSnapshot(body, snapshot)
+        : stripInlineFormattingMarkers(body);
+
+      const quotePrefix = snapshot.blockquote ? '> ' : '';
+      let listPrefix = '';
+      if (snapshot.listType === 'task') listPrefix = '- [ ] ';
+      else if (snapshot.listType === 'bullet') listPrefix = '- ';
+      else if (snapshot.listType === 'ordered') {
+        const num = nonEmptyIndices.length === 0 || nonEmptyIndices.includes(idx) ? orderedSeq++ : orderedSeq;
+        listPrefix = `${num}. `;
+      }
+      const headingPrefix =
+        snapshot.listType === 'none' && snapshot.heading !== 'p'
+          ? `${'#'.repeat(Number(snapshot.heading[1]))} `
+          : '';
+
+      return `${quotePrefix}${listPrefix}${headingPrefix}${formattedBody}`;
+    });
+
+    const updatedBlock = nextLines.join('\n');
+    const nextText = doc.slice(0, blockStart) + updatedBlock + doc.slice(blockEnd);
+
+    if (start === end && spanLines.length === 1) {
+      const nextPos = Math.min(blockStart + updatedBlock.length, Math.max(blockStart, start + (updatedBlock.length - spanLines[0].length)));
+      return { text: nextText, selectionStart: nextPos, selectionEnd: nextPos };
+    }
+
+    return {
+      text: nextText,
+      selectionStart: blockStart,
+      selectionEnd: blockStart + updatedBlock.length,
+    };
+  }
+
+  // Case 3: Pure inline format snapshot
+  if (start === end) {
+    return { text: doc, selectionStart: start, selectionEnd: end };
+  }
+
+  const startLineInfo = getLineInfoAt(doc, start);
+  const endLineInfo = getLineInfoAt(doc, end);
+
+  if (startLineInfo.index === endLineInfo.index) {
+    const expanded = expandSelectionAcrossOuterInlineMarkers(doc, start, end);
+    const segment = doc.slice(expanded.start, expanded.end);
+    const prefixMatch = expanded.start === startLineInfo.start ? LEADING_BLOCK_PREFIX_RE.exec(segment) : null;
+    const prefix = prefixMatch ? prefixMatch[1] : '';
+    const rest = prefix ? segment.slice(prefix.length) : segment;
+    const replacement = prefix + wrapWithInlineFormatSnapshot(rest, snapshot);
+    const nextText = doc.slice(0, expanded.start) + replacement + doc.slice(expanded.end);
+    return {
+      text: nextText,
+      selectionStart: expanded.start,
+      selectionEnd: expanded.start + replacement.length,
+    };
+  }
+
+  // Multi-line pure inline selection: preserve leading block prefix on each line
+  const selectedSlice = doc.slice(start, end);
+  const sliceLines = selectedSlice.split('\n');
+  const nextLines = sliceLines.map((seg, idx) => {
+    if (!seg.trim()) return seg;
+    const isLineStart = idx > 0 || start === startLineInfo.start;
+    const prefixMatch = isLineStart ? LEADING_BLOCK_PREFIX_RE.exec(seg) : null;
+    const prefix = prefixMatch ? prefixMatch[1] : '';
+    const rest = prefix ? seg.slice(prefix.length) : seg;
+    return prefix + wrapWithInlineFormatSnapshot(rest, snapshot);
+  });
+  const replacement = nextLines.join('\n');
+  const nextText = doc.slice(0, start) + replacement + doc.slice(end);
+  return {
+    text: nextText,
+    selectionStart: start,
+    selectionEnd: start + replacement.length,
+  };
+}
