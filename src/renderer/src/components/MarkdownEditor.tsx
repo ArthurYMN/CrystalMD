@@ -1697,14 +1697,15 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       data-from-dock={outlineEnterFromDock ? 'true' : undefined}
       data-collapsing-to-dock={outlineCollapsingToDock ? 'true' : undefined}
       style={outlineOpen ? { width: `${outlineWidth}px` } : undefined}
-      className={`lj-wiki-panel ${resizingPanel ? 'lj-wiki-panel-resizing' : ''} relative z-10 flex shrink-0 flex-col rounded-xl border bg-white hover:z-30 focus-within:z-30 lg:self-start ${
-        isFullscreen ? 'lg:max-h-[calc(100vh-2.5rem)]' : 'lg:max-h-full'
-      } ${
-        outlineOpen
-          ? 'border-gray-200 p-3'
-          : 'w-11 border-gray-200/90 p-1.5 shadow-2xs lg:w-11'
+      className={`lj-wiki-panel ${resizingPanel ? 'lj-wiki-panel-resizing' : ''} relative z-10 shrink-0 self-stretch border-r border-gray-200 bg-white hover:z-30 focus-within:z-30 ${
+        outlineOpen ? '' : 'w-10'
       } ${outlineCollapsingToDock ? 'lj-outline-tucking' : ''}`}
     >
+      <div
+        className={`flex min-h-0 flex-col ${
+          isFullscreen ? 'sticky top-0 max-h-[calc(100vh-1.5rem)]' : 'h-full'
+        } ${outlineOpen ? 'px-2.5 py-2' : 'p-1'}`}
+      >
       <div className="flex shrink-0 items-center justify-between gap-1">
         <div
           className={`flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
@@ -1754,13 +1755,13 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       >
         <div className="flex min-h-0 flex-col overflow-hidden">
           <div
-            className={`flex min-h-0 w-full min-w-0 flex-1 flex-col pt-2.5 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            className={`flex min-h-0 w-full min-w-0 flex-1 flex-col pt-2 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               outlineOpen ? 'translate-x-0' : '-translate-x-2'
             }`}
           >
-            <div className="mb-2 border-t border-gray-100" />
+            <div className="mb-1.5 border-t border-gray-100" />
             {outlineTree.collapsibleKeys.length > 0 && (
-              <div className="mb-2 flex shrink-0 flex-wrap items-center gap-1 border-b border-gray-100 px-0.5 pb-2 text-[10px]">
+              <div className="mb-1.5 flex shrink-0 flex-wrap items-center gap-1 border-b border-gray-100 px-0.5 pb-1.5 text-[10px]">
                 <span className="mr-0.5 shrink-0 text-gray-400">层级</span>
                 {outlineTree.parentLevels.map((lvl) => (
                   <button
@@ -1802,11 +1803,12 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
           </div>
         </div>
       </div>
+      </div>
     </aside>
   );
 
   return (
-    <div className="flex min-h-0 flex-1 gap-3 overflow-hidden">
+    <div className="flex min-h-0 flex-1 gap-0 overflow-hidden bg-white">
       {/* Sticky Left Document Outline (hidden when merged into unified collapsed rail) */}
       {!hideCollapsedOutlineRail && outlineSidebar}
       {!hideCollapsedOutlineRail && outlineOpen && !isFullscreen && (
@@ -1823,20 +1825,22 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         data-editor-scroll="true"
         className={
           isFullscreen
-            ? 'fixed inset-0 z-40 overflow-y-auto bg-[#FAFAFA] px-6 py-5'
-            : 'min-w-0 flex-1 overflow-y-auto rounded-xl border border-gray-200 bg-white p-4'
+            ? 'fixed inset-0 z-40 overflow-y-auto bg-[#FAFAFA] px-3 py-3 sm:px-5'
+            : 'min-w-0 flex-1 overflow-y-auto bg-white'
         }
       >
-        <div className={isFullscreen ? 'mx-auto flex w-full max-w-6xl gap-4 items-start' : ''}>
+        <div
+          className={
+            isFullscreen
+              ? 'mx-auto flex min-h-full w-full max-w-7xl items-stretch overflow-clip rounded-xl border border-gray-200 bg-white shadow-sm'
+              : 'flex min-h-full flex-col'
+          }
+        >
           {isFullscreen && outlineSidebar}
 
-          <div
-            className={
-              isFullscreen
-                ? 'min-w-0 flex-1 rounded-xl border border-gray-200 bg-white px-6 py-5 shadow-sm'
-                : 'space-y-3'
-            }
-          >
+          <div className="flex min-w-0 flex-1 flex-col bg-white">
+            {/* Document Header: Path Breadcrumb, Title & Mode / Action Row */}
+            <div className="space-y-1.5 border-b border-gray-200 px-3 pt-2.5 pb-2">
             {/* Path Breadcrumb & File Actions */}
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-500">
               <div className="flex min-w-0 flex-wrap items-center gap-1">
@@ -1910,7 +1914,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
             )}
 
             {/* Title & Mode / Action Row */}
-            <div className="space-y-2 border-b border-gray-100 pb-3">
+            <div className="space-y-1.5">
               <input
                 value={titleInput}
                 onChange={(e) => setTitleInput(e.target.value)}
@@ -2060,17 +2064,15 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                 </div>
               </div>
             </div>
+            </div>
 
             {/* Sticky Commercial-grade Formatting Toolbar */}
             {mode !== 'preview' && (
-              <div
-                data-wiki-format-toolbar="true"
-                className={`lj-editor-sticky-toolbar ${
-                  isFullscreen ? 'lj-editor-sticky-toolbar-fullscreen' : ''
-                }`}
-              >
-                <div className="overflow-hidden rounded-lg border border-gray-200 bg-gray-50 shadow-sm">
-                  <div className="flex flex-wrap items-center gap-1 px-2 py-1.5 text-xs">
+              <div className="lj-wiki-toolbar-dock">
+                <div
+                  data-wiki-format-toolbar="true"
+                  className="flex flex-wrap items-center gap-1 border-b border-gray-200 bg-gray-50 px-2.5 py-1 text-xs"
+                >
                 <FloatingTooltip label="撤销" shortcut={formatShortcut(isMac, 'Mod+Z')} placement="top">
                   <button
                     type="button"
@@ -2423,26 +2425,25 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                   isMacPlatform={isMac}
                   onAction={handleTableAction}
                 />
-                </div>
               </div>
             )}
 
             {mode === 'preview' && (
-              <div
-                data-wiki-format-toolbar="true"
-                className={`lj-editor-sticky-toolbar ${
-                  isFullscreen ? 'lj-editor-sticky-toolbar-fullscreen' : ''
-                } flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-[11px] text-gray-500 shadow-sm`}
-              >
-                <span>只读预览模式 · 支持点击 [[双链]] 与本地相对链接直接跳转</span>
-                {zoomControls}
+              <div className="lj-wiki-toolbar-dock">
+                <div
+                  data-wiki-format-toolbar="true"
+                  className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-gray-50 px-3 py-1 text-[11px] text-gray-500"
+                >
+                  <span>只读预览模式 · 支持点击 [[双链]] 与本地相对链接直接跳转</span>
+                  {zoomControls}
+                </div>
               </div>
             )}
 
             {formatPainter && mode !== 'preview' && (
               <div
                 data-format-painter-banner="true"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1 text-[11px] text-blue-800"
+                className="mx-2.5 mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1 text-[11px] text-blue-800"
               >
                 <span className="inline-flex items-center gap-1.5">
                   <PaintRoller className="h-3.5 w-3.5 shrink-0 text-blue-600" />
@@ -2466,7 +2467,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
 
             {imageTip && (
               <div
-                className={`rounded-lg border px-3 py-1.5 text-[11px] ${
+                className={`mx-2.5 mt-2 rounded-lg border px-3 py-1.5 text-[11px] ${
                   imageTip.tone === 'warning'
                     ? 'border-amber-200 bg-amber-50 text-amber-800'
                     : imageTip.tone === 'info'
@@ -2479,15 +2480,18 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
             )}
 
             {imageError && (
-              <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-[11px] text-rose-700">
+              <div className="mx-2.5 mt-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-[11px] text-rose-700">
                 {imageError}
               </div>
             )}
 
             {/* Editor Body (proportionally scaled via --crystal-zoom) */}
-            <div style={{ '--crystal-zoom': editorZoom / 100 } as React.CSSProperties}>
+            <div
+              className="flex min-w-0 flex-1 flex-col"
+              style={{ '--crystal-zoom': editorZoom / 100 } as React.CSSProperties}
+            >
               {mode === 'wysiwyg' && (
-                <div className="lj-wysiwyg-shell">
+                <div className="lj-wysiwyg-shell lj-editor-pane-flat flex-1">
                   {showLineNumbers && (
                     <div
                       ref={wysiwygGutterRef}
@@ -2527,7 +2531,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                     onMouseMove={handleEditorMouseMove}
                     onMouseLeave={handleEditorMouseLeave}
                     onContextMenu={handleWysiwygContextMenu}
-                    className={`relative min-w-0 flex-1 py-4 pl-4 pr-7 pb-6 [&_.ProseMirror_img]:my-2 [&_.ProseMirror_img]:max-w-full [&_.ProseMirror_img]:rounded-lg [&_.ProseMirror_img]:border [&_.ProseMirror_img]:border-gray-200 ${
+                    className={`relative min-w-0 flex-1 py-3 pl-3 pr-7 pb-6 [&_.ProseMirror_img]:my-2 [&_.ProseMirror_img]:max-w-full [&_.ProseMirror_img]:rounded-lg [&_.ProseMirror_img]:border [&_.ProseMirror_img]:border-gray-200 ${
                       isFullscreen ? '[&_.ProseMirror]:min-h-[65vh]' : '[&_.ProseMirror]:min-h-[420px]'
                     } ${formatPainter ? 'lj-format-painter-active' : ''}`}
                   >
@@ -2555,8 +2559,12 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
               )}
 
               {mode === 'split' && (
-                <div className={`grid grid-cols-1 items-start gap-3 ${previewCollapsed ? '' : 'md:grid-cols-2'}`}>
-                  <div className="lj-split-editor-shell flex-col">
+                <div
+                  className={`grid flex-1 grid-cols-1 items-stretch gap-0 ${
+                    previewCollapsed ? '' : 'divide-y divide-gray-200 md:grid-cols-2 md:divide-x md:divide-y-0'
+                  }`}
+                >
+                  <div className="lj-split-editor-shell lj-editor-pane-flat flex-col">
                     <LiveMarkdownSourceEditor
                       ref={liveSourceRef}
                       docKey={doc.tabId}
@@ -2604,7 +2612,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                     <div
                       ref={previewContainerRef}
                       onClick={handlePreviewClick}
-                      className={`markdown-preview min-w-0 rounded-lg border border-gray-200 bg-white p-4 text-gray-800 [&_img]:my-2 [&_img]:max-w-full [&_img]:rounded-lg [&_img]:border [&_img]:border-gray-200 ${
+                      className={`markdown-preview min-w-0 bg-white px-4 py-3 text-gray-800 [&_img]:my-2 [&_img]:max-w-full [&_img]:rounded-lg [&_img]:border [&_img]:border-gray-200 ${
                         isFullscreen ? 'min-h-[65vh]' : 'min-h-[420px]'
                       }`}
                       dangerouslySetInnerHTML={{ __html: previewHtml }}
@@ -2617,7 +2625,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                 <div
                   ref={previewContainerRef}
                   onClick={handlePreviewClick}
-                  className={`markdown-preview rounded-lg border border-gray-200 bg-white p-5 text-gray-800 [&_img]:my-2 [&_img]:max-w-full [&_img]:rounded-lg [&_img]:border [&_img]:border-gray-200 ${
+                  className={`markdown-preview min-w-0 flex-1 bg-white px-5 py-4 text-gray-800 [&_img]:my-2 [&_img]:max-w-full [&_img]:rounded-lg [&_img]:border [&_img]:border-gray-200 ${
                     isFullscreen ? 'min-h-[65vh]' : 'min-h-[420px]'
                   }`}
                   dangerouslySetInnerHTML={{ __html: previewHtml }}
@@ -2648,9 +2656,10 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
           <aside
             aria-label="文档关联与文件信息"
             style={{ width: `${inspectorWidth}px` }}
-            className="shrink-0 space-y-3 overflow-y-auto overscroll-contain pr-0.5"
+            className={`lj-wiki-panel ${resizingPanel ? 'lj-wiki-panel-resizing' : ''} shrink-0 self-stretch overflow-y-auto overscroll-contain border-l border-gray-200 bg-white`}
           >
-          <div className="rounded-xl border border-gray-200 bg-white p-3">
+            <div className="divide-y divide-gray-200">
+          <section className="px-3 py-2.5">
             <h4 className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-gray-800">
               <Link2 className="h-3.5 w-3.5 text-gray-700" /> 本文引用 ({forwardLinks.length})
             </h4>
@@ -2670,9 +2679,9 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
               ))}
               {forwardLinks.length === 0 && <p className="text-xs text-gray-400">文中暂无 [[双链]] 或相对链接</p>}
             </div>
-          </div>
+          </section>
 
-          <div className="rounded-xl border border-gray-200 bg-white p-3">
+          <section className="px-3 py-2.5">
             <h4 className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-gray-800">
               <Link2 className="h-3.5 w-3.5 text-gray-500" /> 反向链接 ({backlinks.length})
             </h4>
@@ -2694,9 +2703,9 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                 </p>
               )}
             </div>
-          </div>
+          </section>
 
-          <div className="rounded-xl border border-gray-200 bg-white p-3">
+          <section className="px-3 py-2.5">
             <h4 className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-gray-800">
               <Info className="h-3.5 w-3.5 text-gray-500" /> 文件属性
             </h4>
@@ -2730,7 +2739,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                 </button>
               </div>
             )}
-          </div>
+          </section>
+            </div>
         </aside>
         </>
       )}

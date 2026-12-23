@@ -40,7 +40,7 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
   onClearRecentFiles,
 }) => {
   return (
-    <div className="crystal-welcome-stage relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-gray-200/80 bg-white">
+    <div className="crystal-welcome-stage relative flex min-h-0 flex-1 flex-col overflow-hidden bg-white">
       {/* Subtle architectural dot-grid & prism ambient field (clipped inside outer stage) */}
       <div className="crystal-grid-bg pointer-events-none absolute inset-0" aria-hidden="true" />
       <div className="crystal-aurora-halo pointer-events-none absolute inset-0" aria-hidden="true" />

@@ -637,6 +637,13 @@ html[data-theme='dark'] .border-slate-100 {
   border-color: var(--lj-border);
 }
 
+html[data-theme='dark'] .divide-slate-100 > :not(:last-child),
+html[data-theme='dark'] .divide-gray-100 > :not(:last-child),
+html[data-theme='dark'] .divide-gray-200 > :not(:last-child),
+html[data-theme='dark'] .divide-slate-200 > :not(:last-child) {
+  border-color: var(--lj-border);
+}
+
 html[data-theme='dark'] .border-gray-300,
 html[data-theme='dark'] .border-slate-300 {
   border-color: var(--lj-border-strong);
@@ -855,6 +862,17 @@ html[data-theme='dark'] .lj-wysiwyg-shell:focus-within {
   border-color: var(--lj-accent);
 }
 
+.lj-split-editor-shell.lj-editor-pane-flat,
+.lj-wysiwyg-shell.lj-editor-pane-flat {
+  border: 0;
+  border-radius: 0;
+}
+
+.lj-split-editor-shell.lj-editor-pane-flat:focus-within,
+.lj-wysiwyg-shell.lj-editor-pane-flat:focus-within {
+  border-color: transparent;
+}
+
 .lj-editor-gutter {
   flex-shrink: 0;
   user-select: none;
@@ -1025,7 +1043,7 @@ textarea {
 }
 
 .lj-live-cm-host .cm-content {
-  padding: 0.75rem 0.85rem 1.25rem;
+  padding: 0.65rem 0.75rem 1.25rem;
   caret-color: var(--lj-accent);
   min-height: 340px;
 }
@@ -1556,6 +1574,14 @@ html[data-theme='dark'] .lj-live-cm-host .cm-md-table mark {
   font-size: 11px;
 }
 
+/* Sticky formatting toolbar dock: edge-to-edge single-line seam */
+.lj-wiki-toolbar-dock {
+  position: sticky;
+  top: 0;
+  z-index: 25;
+  background-color: var(--lj-surface);
+}
+
 /* Sticky formatting toolbar top-edge mask prevents scrolled text peeking above p-4 container */
 .lj-editor-sticky-toolbar {
   position: sticky;
@@ -1590,8 +1616,8 @@ html[data-theme='dark'] .lj-editor-sticky-toolbar-fullscreen::before {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem;
-  border-top: 1px solid #bfdbfe;
-  border-bottom: 0;
+  border-top: 0;
+  border-bottom: 1px solid #bfdbfe;
   background: #f0f6ff;
   padding: 0.25rem 0.625rem;
   font-size: 11px;
@@ -1599,8 +1625,8 @@ html[data-theme='dark'] .lj-editor-sticky-toolbar-fullscreen::before {
 }
 
 html[data-theme='dark'] .lj-table-context-bar {
-  border-top-color: rgba(96, 165, 250, 0.3);
-  border-bottom: 0;
+  border-top: 0;
+  border-bottom-color: rgba(96, 165, 250, 0.3);
   background: rgba(30, 58, 138, 0.28);
   color: #dbeafe;
 }
@@ -2094,7 +2120,7 @@ html[data-theme='dark'] .lj-quick-open-input,
   padding-left: 0 !important;
   padding-right: 0 !important;
   border-width: 0 !important;
-  margin-right: -0.75rem !important;
+  margin-right: 0 !important;
   opacity: 0 !important;
   transform: translateX(-10px) scaleX(0.92);
   transform-origin: left center;

@@ -45,9 +45,11 @@ export const ResizeHandle: React.FC<ResizeHandleProps> = ({
       aria-orientation="vertical"
       aria-label={label}
       onMouseDown={handleMouseDown}
-      className="group relative flex w-2 -mx-1 shrink-0 cursor-col-resize select-none items-center justify-center self-stretch"
+      className="group relative z-20 w-0 shrink-0 cursor-col-resize select-none self-stretch"
     >
-      <div className="h-10 w-[2px] rounded-full bg-transparent transition-colors group-hover:bg-zinc-400/70 group-active:bg-zinc-500" />
+      <div className="absolute inset-y-0 -left-[5px] flex w-[10px] items-center justify-center">
+        <div className="h-full w-[2px] bg-transparent transition-colors group-hover:bg-blue-500/70 group-active:bg-blue-600" />
+      </div>
     </div>
   );
 };

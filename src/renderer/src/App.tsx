@@ -118,7 +118,7 @@ export const App: React.FC = () => {
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
   const [quickSearchInitialQuery, setQuickSearchInitialQuery] = useState('');
 
-  const [appVersion, setAppVersion] = useState('1.0.7');
+  const [appVersion, setAppVersion] = useState('1.0.8');
   const [customUpdateServerUrl, setCustomUpdateServerUrl] = useState('');
   const [autoCheckUpdates, setAutoCheckUpdates] = useState(true);
   const [customUpdatePublicKey, setCustomUpdatePublicKey] = useState('');
@@ -1206,7 +1206,7 @@ export const App: React.FC = () => {
         }
       }}
       onDrop={(e) => void handleWindowDrop(e)}
-      className="flex h-screen w-screen flex-col overflow-hidden bg-[#FAFAFA] text-gray-900"
+      className="flex h-screen w-screen flex-col overflow-hidden bg-white text-gray-900"
     >
       <TitleBar
         isMac={isMac}
@@ -1254,12 +1254,12 @@ export const App: React.FC = () => {
       )}
 
       {/* Main Desktop Workspace Layout */}
-      <main className="flex min-h-0 flex-1 gap-3 overflow-hidden p-3">
+      <main className="flex min-h-0 flex-1 gap-0 overflow-hidden bg-white p-0">
         {/* Unified Vertical Collapsed Dock when BOTH Directory and Outline are collapsed */}
         {dockMerged && (
           <aside
             aria-label="侧栏快捷展开"
-            className="crystal-dock-enter flex w-11 shrink-0 flex-col items-center gap-1.5 self-start rounded-xl border border-gray-200/90 bg-white p-1.5 shadow-2xs"
+            className="crystal-dock-enter flex w-10 shrink-0 flex-col items-center gap-1 self-stretch border-r border-gray-200 bg-white p-1"
           >
             <PanelToggleIconButton
               expanded={false}
@@ -1307,12 +1307,12 @@ export const App: React.FC = () => {
               data-from-dock={treeEnterFromDock ? 'true' : undefined}
               data-collapsing-to-dock={collapsingToDock ? 'true' : undefined}
               style={treeCollapsed ? undefined : { width: `${treeWidth}px` }}
-              className={`lj-wiki-panel relative z-10 flex shrink-0 flex-col rounded-xl border bg-white hover:z-30 focus-within:z-30 ${
+              className={`lj-wiki-panel relative z-10 flex shrink-0 flex-col self-stretch border-r border-gray-200 bg-white hover:z-30 focus-within:z-30 ${
                 resizingPanel ? 'lj-wiki-panel-resizing' : ''
               } ${
                 treeCollapsed
-                  ? 'w-11 border-gray-200/90 p-1.5 shadow-2xs'
-                  : 'border-gray-200 p-3'
+                  ? 'w-10 p-1'
+                  : 'px-2.5 py-2'
               }`}
             >
               <div className="flex shrink-0 items-center gap-0.5">
@@ -1364,11 +1364,11 @@ export const App: React.FC = () => {
               >
                 <div className="flex min-h-0 flex-col overflow-hidden">
                   <div
-                    className={`flex min-h-0 flex-1 flex-col pt-2.5 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    className={`flex min-h-0 flex-1 flex-col pt-2 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                       treeCollapsed ? '-translate-x-2' : 'translate-x-0'
                     }`}
                   >
-                    <div className="mb-2 border-t border-gray-100" />
+                    <div className="mb-1.5 border-t border-gray-100" />
                     <LocalFolderTree
                       rootPath={workspace.rootPath}
                       rootName={workspace.rootName}
