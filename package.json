@@ -1,6 +1,6 @@
 {
   "name": "crystal-md",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "private": true,
   "description": "CrystalMD - 跨平台本地 Markdown 编辑器与知识库管理工具",
   "type": "module",
@@ -27,6 +27,7 @@
     "@codemirror/view": "^6.44.3",
     "@lezer/highlight": "^1.2.5",
     "@lezer/markdown": "^1.8.3",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@tiptap/extension-highlight": "^2.27.3",
     "@tiptap/extension-image": "^2.27.3",
     "@tiptap/extension-link": "^2.27.3",
@@ -46,7 +47,8 @@
     "marked": "^15.0.7",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "turndown": "^7.2.0"
+    "turndown": "^7.2.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.0.9",

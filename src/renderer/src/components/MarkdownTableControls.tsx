@@ -168,7 +168,7 @@ export const TableGridPickerPopover: React.FC<TableGridPickerPopoverProps> = ({
 
   return (
     <>
-      <FloatingTooltip label="插入或编辑表格" shortcut={shortcut} placement="top">
+      <FloatingTooltip label="插入或编辑表格" shortcut={shortcut} placement="bottom">
         <button
           ref={triggerRef}
           type="button"

@@ -23,6 +23,37 @@ export interface ShortcutKeyEventLike {
   code?: string;
 }
 
+export interface NavigatorPlatformLike {
+  platform?: string;
+  userAgent?: string;
+  userAgentData?: {
+    platform?: string;
+  };
+}
+
+/**
+ * Detects Apple/macOS-family platforms using Client Hints (`userAgentData.platform`) first,
+ * falling back to legacy `navigator.platform` and `navigator.userAgent`.
+ */
+export function detectIsMacPlatform(nav?: NavigatorPlatformLike | null): boolean {
+  if (!nav) return false;
+  const raw = nav.userAgentData?.platform || nav.platform || nav.userAgent || '';
+  return /mac|iphone|ipad|ipod/i.test(raw);
+}
+
+/**
+ * Matches Save shortcuts across macOS (Cmd+S) and Windows/Linux (Ctrl+S),
+ * including IME composition (`key: 'Process', code: 'KeyS'`) and CapsLock (`key: 'S'`).
+ * Excludes AltGr (`altKey`) and Shift combinations.
+ */
+export function isSaveShortcutEvent(e: ShortcutKeyEventLike): boolean {
+  const mod = Boolean(e.metaKey || e.ctrlKey);
+  if (!mod || e.altKey || e.shiftKey) return false;
+  const code = e.code || '';
+  const key = (e.key || '').toLowerCase();
+  return code === 'KeyS' || key === 's';
+}
+
 /**
  * Formats a canonical shortcut descriptor like "Mod+Shift+X" or "Mod+Alt+1"
  * into macOS symbols ("⌘⇧X", "⌘⌥1") or Windows/Linux labels ("Ctrl+Shift+X", "Ctrl+Alt+1").

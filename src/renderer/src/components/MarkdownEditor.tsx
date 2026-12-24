@@ -1,5 +1,8 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { EditorContent, Extension, useEditor } from '@tiptap/react';
+import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import Image from '@tiptap/extension-image';
@@ -12,6 +15,8 @@ import TableRow from '@tiptap/extension-table-row';
 import TableHeader from '@tiptap/extension-table-header';
 import TableCell from '@tiptap/extension-table-cell';
 import {
+  AlertCircle,
+  AlertTriangle,
   Bold,
   CheckCircle2,
   ChevronDown,
@@ -25,6 +30,7 @@ import {
   FileText,
   Folder,
   FolderOpen,
+  HardDrive,
   Hash,
   Highlighter,
   ImagePlus,
@@ -35,6 +41,7 @@ import {
   ListOrdered,
   ListTodo,
   ListTree,
+  Loader2,
   Maximize2,
   Minimize2,
   Minus,
@@ -50,10 +57,11 @@ import {
   Strikethrough,
   Trash2,
   Undo2,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import type { BacklinkItem, EditorViewMode, LocalDoc, LocalFolder } from '../../../shared/types.js';
+import type { AgentEditReviewState, BacklinkItem, EditorViewMode, LocalDoc, LocalFolder } from '../../../shared/types.js';
 import {
   buildOutlineTree,
   detectActiveFoldLevel,
@@ -134,12 +142,84 @@ export interface ActiveEditorDoc {
   externallyModified: boolean;
 }
 
+export interface MarkdownEditorSelectionSnapshot {
+  from: number;
+  to: number;
+  selectedText: string;
+  hasSelection: boolean;
+  cursorLine?: number;
+  contextBefore: string;
+  contextAfter: string;
+}
+
+export interface MarkdownEditorAgentEditResult {
+  ok: boolean;
+  error?: string;
+  oldText?: string;
+  newText?: string;
+  prevContent?: string;
+  prevSelectionFrom?: number;
+  prevSelectionTo?: number;
+  range?: { from: number; to: number };
+}
+
 export interface MarkdownEditorHandle {
   undo: () => void;
   redo: () => void;
   jumpToLine: (lineNumber: number) => void;
   jumpToHeadingIndex: (headingIndex: number) => void;
+  getSelectionSnapshot: () => MarkdownEditorSelectionSnapshot | null;
+  applyAgentEdit: (opts: {
+    action: 'replace_selection' | 'insert_at_cursor';
+    markdown: string;
+    position?: 'cursor' | 'end';
+    expectedSelection?: string;
+  }) => MarkdownEditorAgentEditResult;
+  clearAgentHighlight: () => void;
+  revertAgentEdit: (review: AgentEditReviewState) => void;
 }
+
+const agentHighlightPluginKey = new PluginKey<DecorationSet>('crystalAgentHighlight');
+
+const AgentHighlightExtension = Extension.create({
+  name: 'crystalAgentHighlight',
+  addProseMirrorPlugins() {
+    return [
+      new Plugin<DecorationSet>({
+        key: agentHighlightPluginKey,
+        state: {
+          init: () => DecorationSet.empty,
+          apply(tr, prev) {
+            const meta = tr.getMeta(agentHighlightPluginKey) as
+              | { clear: true }
+              | { from: number; to: number }
+              | undefined;
+            if (meta && 'clear' in meta && meta.clear) {
+              return DecorationSet.empty;
+            }
+            if (meta && 'from' in meta && 'to' in meta) {
+              const size = tr.doc.content.size;
+              const from = Math.max(0, Math.min(size, meta.from));
+              const to = Math.max(from, Math.min(size, meta.to));
+              if (to > from) {
+                return DecorationSet.create(tr.doc, [
+                  Decoration.inline(from, to, { class: 'lj-agent-diff-highlight' }),
+                ]);
+              }
+              return DecorationSet.empty;
+            }
+            return prev.map(tr.mapping, tr.doc);
+          },
+        },
+        props: {
+          decorations(state) {
+            return agentHighlightPluginKey.getState(state) || DecorationSet.empty;
+          },
+        },
+      }),
+    ];
+  },
+});
 
 function collectWysiwygBlocks(root: HTMLElement): HTMLElement[] {
   const blocks: HTMLElement[] = [];
@@ -366,12 +446,179 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
   onOpenContainingWorkspace,
 }, ref) => {
   const [titleInput, setTitleInput] = useState(doc.title);
+  const [titleEditing, setTitleEditing] = useState(false);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const titleBeforeEditRef = useRef(doc.title);
+  const [viewMenuOpen, setViewMenuOpen] = useState(false);
+  const viewMenuWrapRef = useRef<HTMLDivElement>(null);
   const [previewCollapsed, setPreviewCollapsed] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [imageTip, setImageTip] = useState<{ text: string; tone: 'success' | 'info' | 'warning' } | null>(null);
   const imageTipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+
+  // Silent bottom-right save confirmation toast (supports native popover="manual" top-layer)
+  type SaveToastTone = 'saving' | 'success' | 'warning' | 'error';
+  interface SaveToastState {
+    id: number;
+    tone: SaveToastTone;
+    title: string;
+    detail?: string;
+  }
+  const [saveToast, setSaveToast] = useState<SaveToastState | null>(null);
+  const [srSaveAnnouncement, setSrSaveAnnouncement] = useState('');
+  const saveToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveToastSeqRef = useRef(0);
+  const saveToastPinnedRef = useRef(false);
+  const saveToastElRef = useRef<HTMLDivElement | null>(null);
+  const prevSavingRef = useRef(saving);
+  const prevSaveStatusTextRef = useRef<string | null>(saveStatusText);
+
+  const supportsNativePopover =
+    typeof HTMLElement !== 'undefined' && Object.hasOwn(HTMLElement.prototype, 'popover');
+
+  const clearSaveToastTimer = useCallback(() => {
+    if (saveToastTimerRef.current) {
+      clearTimeout(saveToastTimerRef.current);
+      saveToastTimerRef.current = null;
+    }
+  }, []);
+
+  const announceSaveStatus = useCallback((text: string) => {
+    if (typeof document === 'undefined') return;
+    const docWithNotify = document as Document & { ariaNotify?: (msg: string) => void };
+    if (typeof docWithNotify.ariaNotify === 'function') {
+      docWithNotify.ariaNotify(text);
+    } else {
+      setSrSaveAnnouncement('');
+      queueMicrotask(() => setSrSaveAnnouncement(text));
+    }
+  }, []);
+
+  const dismissSaveToast = useCallback(() => {
+    clearSaveToastTimer();
+    saveToastPinnedRef.current = false;
+    setSaveToast(null);
+  }, [clearSaveToastTimer]);
+
+  const scheduleSaveToastDismiss = useCallback(
+    (ms: number) => {
+      clearSaveToastTimer();
+      saveToastTimerRef.current = setTimeout(() => {
+        if (saveToastPinnedRef.current) return;
+        setSaveToast(null);
+        saveToastTimerRef.current = null;
+      }, ms);
+    },
+    [clearSaveToastTimer]
+  );
+
+  const showSaveToast = useCallback(
+    (tone: SaveToastTone, title: string, detail?: string, durationMs?: number) => {
+      if (typeof document !== 'undefined' && document.querySelector('dialog[open]')) {
+        return;
+      }
+      const nextId = ++saveToastSeqRef.current;
+      setSaveToast({ id: nextId, tone, title, detail });
+      if (tone !== 'saving') {
+        announceSaveStatus(detail ? `${title}，${detail}` : title);
+      }
+      const ttl =
+        durationMs ??
+        (tone === 'saving' ? 15000 : tone === 'success' ? 2400 : 4200);
+      if (!saveToastPinnedRef.current) {
+        scheduleSaveToastDismiss(ttl);
+      }
+    },
+    [announceSaveStatus, scheduleSaveToastDismiss]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (saveToastTimerRef.current) {
+        clearTimeout(saveToastTimerRef.current);
+        saveToastTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (saving && !prevSavingRef.current) {
+      showSaveToast('saving', '正在保存 Markdown 文档…');
+    }
+    prevSavingRef.current = saving;
+  }, [saving, showSaveToast]);
+
+  useEffect(() => {
+    if (saveStatusText && saveStatusText !== prevSaveStatusTextRef.current) {
+      const timeStr = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+      showSaveToast('success', saveStatusText, timeStr);
+    }
+    prevSaveStatusTextRef.current = saveStatusText;
+  }, [saveStatusText, showSaveToast]);
+
+  useLayoutEffect(() => {
+    if (!supportsNativePopover) return;
+    const el = saveToastElRef.current as
+      | (HTMLDivElement & { showPopover?: () => void; hidePopover?: () => void })
+      | null;
+    if (!el) return;
+    if (saveToast) {
+      try {
+        if (!el.matches(':popover-open')) {
+          el.showPopover?.();
+        }
+      } catch {
+        // ignore popover state errors
+      }
+    }
+    return () => {
+      try {
+        if (el.isConnected && el.matches(':popover-open')) {
+          el.hidePopover?.();
+        }
+      } catch {
+        // ignore popover state errors
+      }
+    };
+  }, [saveToast, supportsNativePopover]);
+
+  useEffect(() => {
+    setTitleEditing(false);
+    setTitleInput(doc.title);
+  }, [doc.tabId, doc.title]);
+
+  useEffect(() => {
+    if (!titleEditing) return;
+    const input = titleInputRef.current;
+    if (!input) return;
+    input.focus();
+    input.select();
+  }, [titleEditing]);
+
+  useEffect(() => {
+    if (!viewMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (viewMenuWrapRef.current && !viewMenuWrapRef.current.contains(e.target as Node)) {
+        setViewMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setViewMenuOpen(false);
+        viewMenuWrapRef.current?.querySelector<HTMLButtonElement>('[data-wiki-view-trigger]')?.focus();
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [viewMenuOpen]);
 
   const [formatPainter, setFormatPainter] = useState<{
     snapshot: FormatPainterSnapshot;
@@ -457,25 +704,25 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
   const zoomOptions = useMemo(() => getZoomOptions(editorZoom), [editorZoom]);
 
   const zoomControls = (
-    <div className="flex shrink-0 items-center gap-0.5 rounded-md border border-gray-200 bg-white px-1 py-0.5 text-[11px]">
-      <FloatingTooltip label="缩小预览" shortcut={formatShortcut(isMac, 'Mod+-')} placement="top">
+    <div data-wiki-zoom-controls="true" className="pointer-events-auto flex shrink-0 items-center gap-0.5 text-[11px]">
+      <FloatingTooltip label="缩小视图" shortcut={formatShortcut(isMac, 'Mod+-')} placement="top">
         <button
           type="button"
           disabled={editorZoom <= MIN_EDITOR_ZOOM}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => onSetZoom(stepZoom(editorZoom, 'out'))}
-          aria-label="缩小预览"
-          className="rounded p-1 text-gray-600 hover:bg-gray-100 hover:text-gray-900 disabled:opacity-35 disabled:hover:bg-transparent"
+          aria-label="缩小视图"
+          className="rounded-md p-1 text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 disabled:opacity-35 disabled:hover:bg-transparent dark:hover:bg-white/10"
         >
           <ZoomOut className="h-3.5 w-3.5" />
         </button>
       </FloatingTooltip>
-      <FloatingTooltip label="预览缩放比例（支持 Ctrl/Cmd+滚轮 或双指捏合）" placement="top">
+      <FloatingTooltip label="编辑器缩放比例（支持 Ctrl/Cmd+滚轮 或双指捏合）" placement="top">
         <select
-          aria-label="预览缩放比例"
+          aria-label="编辑器缩放比例"
           value={editorZoom}
           onChange={(e) => onSetZoom(Number(e.target.value))}
-          className="cursor-pointer rounded bg-transparent px-1 py-0.5 font-mono text-[11px] font-medium text-gray-700 focus:outline-none"
+          className="w-[3.5rem] shrink-0 cursor-pointer rounded-md bg-transparent px-1 py-0.5 text-center font-mono text-[11px] font-medium tabular-nums text-gray-500 hover:bg-gray-100 focus:outline-none dark:hover:bg-white/10"
         >
           {zoomOptions.map((pct) => (
             <option key={pct} value={pct}>
@@ -484,32 +731,70 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
           ))}
         </select>
       </FloatingTooltip>
-      <FloatingTooltip label="放大预览" shortcut={formatShortcut(isMac, 'Mod+=')} placement="top">
+      <FloatingTooltip label="放大视图" shortcut={formatShortcut(isMac, 'Mod+=')} placement="top">
         <button
           type="button"
           disabled={editorZoom >= MAX_EDITOR_ZOOM}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => onSetZoom(stepZoom(editorZoom, 'in'))}
-          aria-label="放大预览"
-          className="rounded p-1 text-gray-600 hover:bg-gray-100 hover:text-gray-900 disabled:opacity-35 disabled:hover:bg-transparent"
+          aria-label="放大视图"
+          className="rounded-md p-1 text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 disabled:opacity-35 disabled:hover:bg-transparent dark:hover:bg-white/10"
         >
           <ZoomIn className="h-3.5 w-3.5" />
         </button>
       </FloatingTooltip>
-      {editorZoom !== DEFAULT_EDITOR_ZOOM && (
-        <FloatingTooltip label="重置为 100%" shortcut={formatShortcut(isMac, 'Mod+0')} placement="top">
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => onSetZoom(DEFAULT_EDITOR_ZOOM)}
-            aria-label="重置缩放为 100%"
-            className="ml-0.5 rounded p-1 text-gray-600 hover:bg-gray-100 hover:text-gray-900"
-          >
-            <RotateCcw className="h-3 w-3" />
-          </button>
-        </FloatingTooltip>
-      )}
+      <FloatingTooltip
+        label={editorZoom === DEFAULT_EDITOR_ZOOM ? '当前已是默认 100%' : '重置为 100%'}
+        shortcut={formatShortcut(isMac, 'Mod+0')}
+        placement="top"
+      >
+        <button
+          type="button"
+          disabled={editorZoom === DEFAULT_EDITOR_ZOOM}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => onSetZoom(DEFAULT_EDITOR_ZOOM)}
+          aria-label="重置缩放为 100%"
+          className="rounded-md p-1 text-gray-500 transition hover:bg-gray-100 hover:text-gray-900 disabled:opacity-30 disabled:hover:bg-transparent dark:hover:bg-white/10"
+        >
+          <RotateCcw className="h-3 w-3" />
+        </button>
+      </FloatingTooltip>
     </div>
+  );
+
+  const saveShortcutLabel = formatShortcut(isMac, 'Mod+S');
+
+  const toolbarSaveButton = (
+    <FloatingTooltip
+      label={doc.isDirty ? '保存 Markdown 文档（有未保存修改）' : doc.filePath ? '保存 Markdown 文档' : '保存文件'}
+      shortcut={saveShortcutLabel}
+      placement="bottom"
+    >
+      <button
+        type="button"
+        data-wiki-save-button="true"
+        aria-label={doc.filePath ? '保存 Markdown 文档' : '保存文件'}
+        aria-disabled={saving}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          if (saving) return;
+          void (doc.filePath ? onSave() : onSaveAs());
+        }}
+        className={`relative inline-flex items-center justify-center rounded p-1.5 transition ${
+          doc.isDirty
+            ? 'text-blue-600 hover:bg-gray-100 hover:text-blue-700 dark:hover:bg-white/10'
+            : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10'
+        } ${saving ? 'opacity-60' : ''}`}
+      >
+        <Save className="h-3.5 w-3.5" aria-hidden="true" />
+        {doc.isDirty && (
+          <span
+            aria-hidden="true"
+            className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-amber-500 ring-1 ring-white dark:ring-zinc-900"
+          />
+        )}
+      </button>
+    </FloatingTooltip>
   );
 
   const suppressingEmitRef = useRef(false);
@@ -588,6 +873,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         CrystalTableHeader,
         CrystalTableCell,
         CrystalCustomShortcuts,
+        AgentHighlightExtension,
       ],
       editorProps: {
         handleClick: (_view, _pos, event) => {
@@ -1095,6 +1381,153 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     [outlineItems, mode, previewCollapsed, doc.content]
   );
 
+  const getSelectionSnapshot = useCallback((): MarkdownEditorSelectionSnapshot | null => {
+    if (mode === 'split') {
+      return liveSourceRef.current?.getSelectionSnapshot() ?? null;
+    }
+    if (mode === 'preview') {
+      const sel = window.getSelection();
+      const selectedText = sel ? sel.toString() : '';
+      return {
+        from: 0,
+        to: selectedText.length,
+        selectedText,
+        hasSelection: selectedText.length > 0,
+        contextBefore: '',
+        contextAfter: '',
+      };
+    }
+    if (!editor || editor.isDestroyed) return null;
+    const { from, to } = editor.state.selection;
+    const size = editor.state.doc.content.size;
+    const selectedText = from < to ? editor.state.doc.textBetween(from, to, '\n') : '';
+    const contextBefore = editor.state.doc.textBetween(Math.max(0, from - 240), from, '\n');
+    const contextAfter = editor.state.doc.textBetween(to, Math.min(size, to + 240), '\n');
+    return {
+      from,
+      to,
+      selectedText,
+      hasSelection: to > from,
+      contextBefore,
+      contextAfter,
+    };
+  }, [mode, editor]);
+
+  const applyAgentEdit = useCallback(
+    (opts: {
+      action: 'replace_selection' | 'insert_at_cursor';
+      markdown: string;
+      position?: 'cursor' | 'end';
+      expectedSelection?: string;
+    }): MarkdownEditorAgentEditResult => {
+      if (mode === 'split') {
+        return (
+          liveSourceRef.current?.applyAgentEdit(opts) ?? {
+            ok: false,
+            error: '分屏源码编辑器尚未就绪',
+          }
+        );
+      }
+      if (mode === 'preview') {
+        return {
+          ok: false,
+          error: '当前为只读预览模式（preview），请先通过 editor_control 切换到 wysiwyg 或 split 模式再修改。',
+        };
+      }
+      if (!editor || editor.isDestroyed) {
+        return { ok: false, error: '富文本编辑器尚未就绪' };
+      }
+
+      const prevContent = doc.content;
+      const { from, to } = editor.state.selection;
+      const currentSelected = from < to ? editor.state.doc.textBetween(from, to, '\n') : '';
+
+      if (opts.action === 'replace_selection') {
+        if (to <= from) {
+          return {
+            ok: false,
+            error: '当前没有选中文本，无法执行 replace_selection；请先让用户选中文本或改用 insert_at_cursor。',
+          };
+        }
+        if (opts.expectedSelection !== undefined && currentSelected !== opts.expectedSelection) {
+          return {
+            ok: false,
+            error: '选区在操作期间已发生变化，已取消替换以防误覆盖。请重新调用 get_editor_context 获取最新选区。',
+          };
+        }
+      }
+
+      const insertHtml = markdownToHtml(opts.markdown, true, doc.filePath);
+      const isEndInsert = opts.action === 'insert_at_cursor' && opts.position === 'end';
+      const insertFrom = isEndInsert ? Math.max(0, editor.state.doc.content.size - 1) : opts.action === 'replace_selection' ? from : to;
+      const replaceTo = isEndInsert ? insertFrom : opts.action === 'replace_selection' ? to : to;
+
+      const ok = editor
+        .chain()
+        .focus()
+        .insertContentAt({ from: insertFrom, to: replaceTo }, insertHtml, { updateSelection: true })
+        .run();
+
+      if (!ok) {
+        return { ok: false, error: '编辑器未能应用本次修改' };
+      }
+
+      const afterTo = Math.max(insertFrom, editor.state.selection.to);
+      const tr = editor.state.tr.setMeta(agentHighlightPluginKey, {
+        from: insertFrom,
+        to: afterTo,
+      });
+      editor.view.dispatch(tr.scrollIntoView());
+
+      // Sync markdown content upward immediately
+      const nextMd = htmlToMarkdown(editor.getHTML(), doc.filePath);
+      onContentChangeRef.current(nextMd);
+
+      return {
+        ok: true,
+        oldText: opts.action === 'replace_selection' ? currentSelected : '',
+        newText: opts.markdown,
+        prevContent,
+        prevSelectionFrom: from,
+        prevSelectionTo: to,
+        range: { from: insertFrom, to: afterTo },
+      };
+    },
+    [mode, editor, doc.content, doc.filePath]
+  );
+
+  const clearAgentHighlight = useCallback(() => {
+    if (mode === 'split') {
+      liveSourceRef.current?.clearAgentHighlight();
+      return;
+    }
+    if (editor && !editor.isDestroyed) {
+      editor.view.dispatch(editor.state.tr.setMeta(agentHighlightPluginKey, { clear: true }));
+    }
+  }, [mode, editor]);
+
+  const revertAgentEdit = useCallback(
+    (review: AgentEditReviewState) => {
+      if (review.mode === 'split' && mode === 'split' && liveSourceRef.current) {
+        liveSourceRef.current.revertAgentEdit(
+          review.prevContent,
+          review.prevSelectionFrom,
+          review.prevSelectionTo
+        );
+        return;
+      }
+      if (editor && !editor.isDestroyed) {
+        editor.view.dispatch(editor.state.tr.setMeta(agentHighlightPluginKey, { clear: true }));
+        if (mode === 'wysiwyg') {
+          editor.commands.setContent(markdownToHtml(review.prevContent, true, doc.filePath), false);
+        }
+      }
+      liveSourceRef.current?.clearAgentHighlight();
+      onContentChangeRef.current(review.prevContent);
+    },
+    [mode, editor, doc.filePath]
+  );
+
   useImperativeHandle(
     ref,
     () => ({
@@ -1102,8 +1535,21 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       redo: handleRedo,
       jumpToLine,
       jumpToHeadingIndex,
+      getSelectionSnapshot,
+      applyAgentEdit,
+      clearAgentHighlight,
+      revertAgentEdit,
     }),
-    [handleUndo, handleRedo, jumpToLine, jumpToHeadingIndex]
+    [
+      handleUndo,
+      handleRedo,
+      jumpToLine,
+      jumpToHeadingIndex,
+      getSelectionSnapshot,
+      applyAgentEdit,
+      clearAgentHighlight,
+      revertAgentEdit,
+    ]
   );
 
   const clearFormatPainter = useCallback(() => {
@@ -1616,6 +2062,97 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
   const forwardLinks = useMemo(() => extractForwardLinks(doc.content), [doc.content]);
   const stats = useMemo(() => countMarkdownStats(doc.content), [doc.content]);
 
+  const { displayTitleStem, displayTitleExt } = useMemo(() => {
+    const raw = (titleInput || doc.title || '未命名文档').trim();
+    const extMatch = raw.match(/^(.*?)(\.(?:md|markdown|mdown|mkd|mkdn|mdx))$/i);
+    if (extMatch && extMatch[1]) {
+      return { displayTitleStem: extMatch[1], displayTitleExt: extMatch[2] };
+    }
+    if (doc.filePath) {
+      const fileExtMatch = doc.filePath.match(/(\.(?:md|markdown|mdown|mkd|mkdn|mdx))$/i);
+      if (fileExtMatch) {
+        return { displayTitleStem: raw, displayTitleExt: fileExtMatch[1] };
+      }
+    }
+    return { displayTitleStem: raw, displayTitleExt: '.md' };
+  }, [titleInput, doc.title, doc.filePath]);
+
+  const commitInlineTitle = useCallback(() => {
+    const trimmed = titleInput.trim();
+    if (!trimmed) {
+      setTitleInput(titleBeforeEditRef.current);
+      setTitleEditing(false);
+      return;
+    }
+    if (doc.filePath && trimmed !== doc.title) {
+      void onRenameFile(doc.filePath, trimmed);
+    }
+    setTitleEditing(false);
+  }, [doc.filePath, doc.title, onRenameFile, titleInput]);
+
+  const viewModeOptions = [
+    { key: 'split' as const, label: '分屏源码', shortcut: 'Mod+2', Icon: Columns2 },
+    { key: 'wysiwyg' as const, label: '所见即所得', shortcut: 'Mod+1', Icon: Pencil },
+    { key: 'preview' as const, label: '阅读预览', shortcut: 'Mod+3', Icon: Eye },
+  ];
+  const currentViewOption = viewModeOptions.find((o) => o.key === mode) ?? viewModeOptions[0];
+
+  const viewModeSwitcher = (
+    <div ref={viewMenuWrapRef} data-wiki-view-switcher="true" className="relative inline-flex shrink-0">
+      <FloatingTooltip
+        label={`视图模式：${currentViewOption.label}`}
+        shortcut={formatShortcut(isMac, currentViewOption.shortcut)}
+        placement="bottom"
+      >
+        <button
+          type="button"
+          data-wiki-view-trigger="true"
+          aria-label={`视图模式：${currentViewOption.label}`}
+          aria-haspopup="menu"
+          aria-expanded={viewMenuOpen}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => setViewMenuOpen((v) => !v)}
+          className={`inline-flex items-center gap-0.5 rounded p-1.5 text-gray-700 transition hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10 ${
+            viewMenuOpen ? 'bg-gray-100 dark:bg-white/10' : ''
+          }`}
+        >
+          <currentViewOption.Icon className="h-3.5 w-3.5" aria-hidden="true" />
+          <ChevronDown className="h-2.5 w-2.5 opacity-60" aria-hidden="true" />
+        </button>
+      </FloatingTooltip>
+      {viewMenuOpen && (
+        <div
+          role="menu"
+          aria-label="视图模式"
+          className="absolute left-0 top-full z-40 mt-1.5 flex flex-col gap-0.5 rounded-xl border border-gray-200 bg-white p-1 shadow-lg"
+        >
+          {viewModeOptions.map(({ key, label, shortcut, Icon }) => (
+            <FloatingTooltip key={key} label={label} shortcut={formatShortcut(isMac, shortcut)} placement="right">
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={mode === key}
+                aria-label={label}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  handleModeSwitch(key);
+                  setViewMenuOpen(false);
+                }}
+                className={`inline-flex h-7 w-7 items-center justify-center rounded-lg transition ${
+                  mode === key
+                    ? 'bg-gray-900 text-white'
+                    : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </FloatingTooltip>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
   // Breadcrumb path relative to workspace root
   const breadcrumbSegments = useMemo(() => {
     if (!doc.filePath) return ['未命名草稿'];
@@ -1825,8 +2362,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         data-editor-scroll="true"
         className={
           isFullscreen
-            ? 'fixed inset-0 z-40 overflow-y-auto bg-[#FAFAFA] px-3 py-3 sm:px-5'
-            : 'min-w-0 flex-1 overflow-y-auto bg-white'
+            ? 'fixed inset-0 z-40 overflow-y-auto scroll-pt-16 scroll-pb-10 bg-[#FAFAFA] px-3 py-3 sm:px-5'
+            : 'min-w-0 flex-1 overflow-y-auto scroll-pt-16 scroll-pb-10 bg-white'
         }
       >
         <div
@@ -1839,54 +2376,165 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
           {isFullscreen && outlineSidebar}
 
           <div className="flex min-w-0 flex-1 flex-col bg-white">
-            {/* Document Header: Path Breadcrumb, Title & Mode / Action Row */}
-            <div className="space-y-1.5 border-b border-gray-200 px-3 pt-2.5 pb-2">
-            {/* Path Breadcrumb & File Actions */}
+            {/* Document Header: Compact Path Breadcrumb with Inline Editable Filename & Actions */}
+            <div className="space-y-1.5 border-b border-gray-200 px-3 py-2">
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-500">
               <div className="flex min-w-0 flex-wrap items-center gap-1">
-                <Folder className="h-3.5 w-3.5 shrink-0 text-gray-500" />
+                <Folder className="h-3.5 w-3.5 shrink-0 text-amber-500" />
                 {workspaceRoot ? (
                   <>
-                    <span className="font-medium text-gray-700">{workspaceRoot.split(/[\\/]/).pop()}</span>
+                    <span className="shrink-0 font-medium text-gray-700">{workspaceRoot.split(/[\\/]/).pop()}</span>
                     {breadcrumbSegments.map((seg, i) => (
                       <React.Fragment key={`${seg}-${i}`}>
                         <ChevronRight className="h-3 w-3 shrink-0 text-gray-400" />
-                        <span className="truncate font-medium text-gray-700">{seg}</span>
+                        <span className="shrink-0 font-medium text-gray-700">{seg}</span>
                       </React.Fragment>
                     ))}
-                    {currentDocFolderPath && folderMap.has(currentDocFolderPath) ? null : null}
                   </>
                 ) : (
-                  <>
-                    <span className="truncate font-mono text-[11px] text-gray-500" title={doc.filePath || '未保存草稿'}>
-                      {doc.filePath || '未命名草稿（尚未保存到磁盘）'}
-                    </span>
-                    {doc.filePath && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenContainingWorkspace(doc.filePath!)}
-                        className="ml-1 inline-flex items-center gap-1 rounded border border-gray-200 bg-gray-50 px-1.5 py-0.5 text-[10px] font-medium text-gray-700 hover:bg-gray-100"
-                      >
-                        <FolderOpen className="h-3 w-3 text-gray-500" /> 作为工作区打开目录
-                      </button>
+                  <span className="shrink-0 text-gray-500" title={doc.filePath || '未保存草稿'}>
+                    {doc.filePath ? doc.filePath.replace(/[\\/][^\\/]+$/, '') : '未命名草稿'}
+                  </span>
+                )}
+                <ChevronRight className="h-3 w-3 shrink-0 text-gray-400" />
+                {titleEditing ? (
+                  <span
+                    data-wiki-inline-title-editor="true"
+                    className="inline-flex min-w-0 max-w-full items-center rounded-md border border-blue-400 bg-white px-1.5 py-0.5 shadow-2xs ring-2 ring-blue-100 dark:border-blue-500/70 dark:bg-zinc-900 dark:ring-blue-500/20"
+                  >
+                    <FileText className="mr-1 h-3 w-3 shrink-0 text-blue-600/80 dark:text-blue-400" aria-hidden="true" />
+                    <input
+                      ref={titleInputRef}
+                      type="text"
+                      aria-label="文档文件名"
+                      value={titleInput}
+                      size={Math.max(8, Math.min(48, (titleInput || '').length + 2))}
+                      onChange={(e) => setTitleInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.nativeEvent.isComposing) return;
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          commitInlineTitle();
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setTitleInput(titleBeforeEditRef.current);
+                          setTitleEditing(false);
+                        }
+                      }}
+                      onBlur={commitInlineTitle}
+                      className="min-w-[5rem] max-w-[min(360px,52vw)] bg-transparent text-[12px] font-semibold text-gray-900 focus:outline-none dark:text-zinc-100"
+                    />
+                    {!/\.(?:md|markdown|mdown|mkd|mkdn|mdx)$/i.test((titleInput || '').trim()) && (
+                      <span className="shrink-0 font-mono text-[11px] font-normal text-gray-400">
+                        {displayTitleExt}
+                      </span>
                     )}
-                  </>
+                  </span>
+                ) : (
+                  <FloatingTooltip
+                    label={doc.filePath ? '点击修改文件名' : '点击设置文件名（保存时生效）'}
+                    placement="bottom"
+                  >
+                    <button
+                      type="button"
+                      data-wiki-inline-title="true"
+                      onClick={() => {
+                        titleBeforeEditRef.current = titleInput || doc.title || '';
+                        setTitleEditing(true);
+                      }}
+                      className="group inline-flex min-w-0 max-w-[min(420px,58vw)] cursor-text items-center gap-1 rounded-md px-1.5 py-0.5 text-left transition hover:bg-gray-100 dark:hover:bg-white/10"
+                    >
+                      <FileText className="h-3 w-3 shrink-0 text-blue-600/75 dark:text-blue-400" aria-hidden="true" />
+                      <span className="truncate text-[12px] font-semibold text-gray-900 dark:text-zinc-100">
+                        {displayTitleStem}
+                      </span>
+                      <span className="shrink-0 font-mono text-[11px] font-normal text-gray-400">
+                        {displayTitleExt}
+                      </span>
+                    </button>
+                  </FloatingTooltip>
+                )}
+                {!workspaceRoot && doc.filePath && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenContainingWorkspace(doc.filePath!)}
+                    className="ml-1 inline-flex shrink-0 items-center gap-1 rounded border border-gray-200 bg-gray-50 px-1.5 py-0.5 text-[10px] font-medium text-gray-700 hover:bg-gray-100"
+                  >
+                    <FolderOpen className="h-3 w-3 text-gray-500" /> 作为工作区打开目录
+                  </button>
                 )}
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="text-[11px] text-gray-400 tabular-nums">
-                  {stats.words} 词 · {stats.chars} 字
-                </span>
-                {doc.isDirty ? (
-                  <span className="text-[11px] text-zinc-500">
-                    {autoSaveEnabled && doc.filePath ? '未保存（自动保存就绪）' : '未保存'}
-                  </span>
-                ) : saveStatusText ? (
-                  <span className="inline-flex items-center gap-1 text-[11px] text-zinc-600">
-                    <CheckCircle2 className="h-3 w-3 text-zinc-500" /> {saveStatusText}
-                  </span>
-                ) : null}
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                <div ref={exportWrapRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setExportMenuOpen((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-md border border-gray-200 px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                  >
+                    <Download className="h-3.5 w-3.5 text-gray-500" /> 导出
+                    <ChevronDown className="h-3 w-3 text-gray-400" />
+                  </button>
+                  {exportMenuOpen && (
+                    <div className="absolute right-0 top-full z-30 mt-1 w-36 rounded-xl border border-gray-200 bg-white p-1 shadow-lg">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExportMenuOpen(false);
+                          void onExportHtml();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-gray-700 hover:bg-gray-50"
+                      >
+                        <FileCode2 className="h-3.5 w-3.5 text-gray-500" /> 导出为 HTML
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExportMenuOpen(false);
+                          void onExportPdf();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-gray-700 hover:bg-gray-50"
+                      >
+                        <FileText className="h-3.5 w-3.5 text-gray-500" /> 导出为 PDF
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <FloatingTooltip
+                  label={isFullscreen ? '退出全屏专注' : '全屏专注写作'}
+                  shortcut={isFullscreen ? 'Esc' : formatShortcut(isMac, 'Mod+Shift+F')}
+                  placement="bottom"
+                >
+                  <button
+                    type="button"
+                    onClick={onToggleFullscreen}
+                    aria-label={isFullscreen ? '退出全屏专注' : '全屏专注写作'}
+                    className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+                      isFullscreen
+                        ? 'border-gray-900 bg-gray-900 text-white hover:bg-gray-800'
+                        : 'border-gray-200 text-gray-700 hover:bg-gray-50'
+                    }`}
+                  >
+                    {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                    <span>{isFullscreen ? '退出全屏' : '全屏'}</span>
+                  </button>
+                </FloatingTooltip>
+
+                {doc.filePath && (
+                  <FloatingTooltip label="移入系统废纸篓" placement="bottom">
+                    <button
+                      type="button"
+                      aria-label="移入废纸篓"
+                      onClick={() => onTrashFile(doc.filePath!, doc.title)}
+                      className="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-600 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" /> 删除
+                    </button>
+                  </FloatingTooltip>
+                )}
               </div>
             </div>
 
@@ -1912,187 +2560,40 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                 </div>
               </div>
             )}
-
-            {/* Title & Mode / Action Row */}
-            <div className="space-y-1.5">
-              <input
-                value={titleInput}
-                onChange={(e) => setTitleInput(e.target.value)}
-                onBlur={() => {
-                  const trimmed = titleInput.trim();
-                  if (doc.filePath && trimmed && trimmed !== doc.title) {
-                    void onRenameFile(doc.filePath, trimmed);
-                  } else if (!trimmed) {
-                    setTitleInput(doc.title);
-                  }
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.currentTarget.blur();
-                  } else if (e.key === 'Escape') {
-                    setTitleInput(doc.title);
-                    e.currentTarget.blur();
-                  }
-                }}
-                placeholder="输入文件名..."
-                title={doc.filePath ? '修改后失焦或按回车重命名本地 .md 文件' : '保存时将作为默认文件名'}
-                className="w-full bg-transparent text-lg font-bold text-gray-900 focus:outline-none"
-              />
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                {/* Three Display Modes: Split / WYSIWYG / Preview */}
-                <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5 text-[11px] font-medium">
-                  <FloatingTooltip label="所见即所得" shortcut={formatShortcut(isMac, 'Mod+1')} placement="top">
-                    <button
-                      type="button"
-                      onClick={() => handleModeSwitch('wysiwyg')}
-                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition ${
-                        mode === 'wysiwyg' ? 'bg-white text-gray-900 shadow-2xs' : 'text-gray-600 hover:text-gray-900'
-                      }`}
-                    >
-                      <Pencil className="h-3 w-3" /> 所见即所得
-                    </button>
-                  </FloatingTooltip>
-                  <FloatingTooltip label="分屏源码" shortcut={formatShortcut(isMac, 'Mod+2')} placement="top">
-                    <button
-                      type="button"
-                      onClick={() => handleModeSwitch('split')}
-                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition ${
-                        mode === 'split' ? 'bg-white text-gray-900 shadow-2xs' : 'text-gray-600 hover:text-gray-900'
-                      }`}
-                    >
-                      <Columns2 className="h-3 w-3" /> 分屏源码
-                    </button>
-                  </FloatingTooltip>
-                  <FloatingTooltip label="阅读预览" shortcut={formatShortcut(isMac, 'Mod+3')} placement="top">
-                    <button
-                      type="button"
-                      onClick={() => handleModeSwitch('preview')}
-                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition ${
-                        mode === 'preview' ? 'bg-white text-gray-900 shadow-2xs' : 'text-gray-600 hover:text-gray-900'
-                      }`}
-                    >
-                      <Eye className="h-3 w-3" /> 阅读预览
-                    </button>
-                  </FloatingTooltip>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <div ref={exportWrapRef} className="relative">
-                    <button
-                      type="button"
-                      onClick={() => setExportMenuOpen((v) => !v)}
-                      className="inline-flex items-center gap-1 rounded-md border border-gray-200 px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
-                    >
-                      <Download className="h-3.5 w-3.5 text-gray-500" /> 导出
-                      <ChevronDown className="h-3 w-3 text-gray-400" />
-                    </button>
-                    {exportMenuOpen && (
-                      <div className="absolute right-0 top-full z-30 mt-1 w-36 rounded-xl border border-gray-200 bg-white p-1 shadow-lg">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setExportMenuOpen(false);
-                            void onExportHtml();
-                          }}
-                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-gray-700 hover:bg-gray-50"
-                        >
-                          <FileCode2 className="h-3.5 w-3.5 text-gray-500" /> 导出为 HTML
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setExportMenuOpen(false);
-                            void onExportPdf();
-                          }}
-                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-gray-700 hover:bg-gray-50"
-                        >
-                          <FileText className="h-3.5 w-3.5 text-gray-500" /> 导出为 PDF
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  <FloatingTooltip
-                    label={isFullscreen ? '退出全屏专注' : '全屏专注写作'}
-                    shortcut={isFullscreen ? 'Esc' : formatShortcut(isMac, 'Mod+Shift+F')}
-                    placement="top"
-                  >
-                    <button
-                      type="button"
-                      onClick={onToggleFullscreen}
-                      aria-label={isFullscreen ? '退出全屏专注' : '全屏专注写作'}
-                      className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition ${
-                        isFullscreen
-                          ? 'border-gray-900 bg-gray-900 text-white hover:bg-gray-800'
-                          : 'border-gray-200 text-gray-700 hover:bg-gray-50'
-                      }`}
-                    >
-                      {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-                      <span>{isFullscreen ? '退出全屏' : '全屏'}</span>
-                    </button>
-                  </FloatingTooltip>
-
-                  <FloatingTooltip
-                    label="保存当前笔记"
-                    shortcut={formatShortcut(isMac, 'Mod+S')}
-                    placement="top"
-                  >
-                    <button
-                      type="button"
-                      disabled={saving}
-                      onClick={() => void (doc.filePath ? onSave() : onSaveAs())}
-                      aria-label="保存"
-                      className="inline-flex items-center gap-1 rounded-md bg-gray-900 px-3 py-1 text-xs font-medium text-white hover:bg-gray-800 disabled:opacity-50"
-                    >
-                      <Save className="h-3.5 w-3.5" /> {saving ? '保存中...' : doc.filePath ? '保存' : '保存文件'}
-                    </button>
-                  </FloatingTooltip>
-
-                  {doc.filePath && (
-                    <FloatingTooltip label="移入系统废纸篓" placement="top">
-                      <button
-                        type="button"
-                        aria-label="移入废纸篓"
-                        onClick={() => onTrashFile(doc.filePath!, doc.title)}
-                        className="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-600 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" /> 删除
-                      </button>
-                    </FloatingTooltip>
-                  )}
-                </div>
-              </div>
-            </div>
             </div>
 
-            {/* Sticky Commercial-grade Formatting Toolbar */}
+            {/* Sticky Floating Rounded-Card Formatting Toolbar */}
             {mode !== 'preview' && (
               <div className="lj-wiki-toolbar-dock">
+                <div className="lj-wiki-toolbar-card">
                 <div
+                  role="toolbar"
+                  aria-label="Markdown 编辑工具栏"
                   data-wiki-format-toolbar="true"
-                  className="flex flex-wrap items-center gap-1 border-b border-gray-200 bg-gray-50 px-2.5 py-1 text-xs"
+                  className="flex flex-wrap items-center gap-1 px-2.5 py-1.5 text-xs"
                 >
-                <FloatingTooltip label="撤销" shortcut={formatShortcut(isMac, 'Mod+Z')} placement="top">
+                {viewModeSwitcher}
+                <span className="mx-0.5 h-4 w-px bg-gray-200" aria-hidden="true" />
+                <FloatingTooltip label="撤销" shortcut={formatShortcut(isMac, 'Mod+Z')} placement="bottom">
                   <button
                     type="button"
                     disabled={!canUndo}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={handleUndo}
                     aria-label="撤销"
-                    className="rounded p-1.5 text-gray-600 transition hover:bg-white hover:text-gray-900 disabled:opacity-35 disabled:hover:bg-transparent"
+                    className="rounded p-1.5 text-gray-600 transition hover:bg-gray-100 hover:text-gray-900 disabled:opacity-35 disabled:hover:bg-transparent dark:hover:bg-white/10"
                   >
                     <Undo2 className="h-3.5 w-3.5" />
                   </button>
                 </FloatingTooltip>
-                <FloatingTooltip label="重做" shortcut={formatShortcut(isMac, 'Mod+Shift+Z')} placement="top">
+                <FloatingTooltip label="重做" shortcut={formatShortcut(isMac, 'Mod+Shift+Z')} placement="bottom">
                   <button
                     type="button"
                     disabled={!canRedo}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={handleRedo}
                     aria-label="重做"
-                    className="rounded p-1.5 text-gray-600 transition hover:bg-white hover:text-gray-900 disabled:opacity-35 disabled:hover:bg-transparent"
+                    className="rounded p-1.5 text-gray-600 transition hover:bg-gray-100 hover:text-gray-900 disabled:opacity-35 disabled:hover:bg-transparent dark:hover:bg-white/10"
                   >
                     <Redo2 className="h-3.5 w-3.5" />
                   </button>
@@ -2106,7 +2607,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                         ? `格式刷连续模式：${formatPainter.summary}（点击或按 Esc 退出）`
                         : `格式刷已开启：${formatPainter.summary}（双击可连续刷，点击或按 Esc 退出）`
                   }
-                  placement="top"
+                  placement="bottom"
                 >
                   <button
                     type="button"
@@ -2120,7 +2621,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                         ? 'bg-blue-600 text-white ring-2 ring-blue-300'
                         : formatPainter
                           ? 'bg-blue-100 text-blue-700 ring-1 ring-blue-300'
-                          : 'text-gray-700 hover:bg-white hover:text-gray-900'
+                          : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10'
                     }`}
                   >
                     <PaintRoller className="h-3.5 w-3.5" />
@@ -2129,7 +2630,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
 
                 <span className="mx-0.5 h-4 w-px bg-gray-200" aria-hidden="true" />
 
-                <FloatingTooltip label="标题级别（正文 / H1–H6）" shortcut={formatShortcut(isMac, 'Mod+Alt+1..6')} placement="top">
+                <FloatingTooltip label="标题级别（正文 / H1–H6）" shortcut={formatShortcut(isMac, 'Mod+Alt+1..6')} placement="bottom">
                   <select
                     aria-label="标题级别"
                     value={currentHeadingValue}
@@ -2215,14 +2716,14 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                         : liveSourceRef.current?.toggleInline('`', 'code'),
                   },
                 ].map((btn) => (
-                  <FloatingTooltip key={btn.label} label={btn.label} shortcut={btn.shortcut} placement="top">
+                  <FloatingTooltip key={btn.label} label={btn.label} shortcut={btn.shortcut} placement="bottom">
                     <button
                       type="button"
                       aria-label={btn.label}
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={btn.onClick}
                       className={`inline-flex items-center justify-center rounded p-1.5 transition ${
-                        btn.active ? 'bg-gray-900 text-white' : 'text-gray-700 hover:bg-white hover:text-gray-900'
+                        btn.active ? 'bg-gray-900 text-white' : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10'
                       }`}
                     >
                       {btn.icon}
@@ -2309,14 +2810,14 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                         : liveSourceRef.current?.insertBlock('---'),
                   },
                 ].map((btn) => (
-                  <FloatingTooltip key={btn.label} label={btn.label} shortcut={btn.shortcut} placement="top">
+                  <FloatingTooltip key={btn.label} label={btn.label} shortcut={btn.shortcut} placement="bottom">
                     <button
                       type="button"
                       aria-label={btn.label}
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={btn.onClick}
                       className={`inline-flex items-center justify-center rounded p-1.5 transition ${
-                        btn.active ? 'bg-gray-900 text-white' : 'text-gray-700 hover:bg-white hover:text-gray-900'
+                        btn.active ? 'bg-gray-900 text-white' : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10'
                       }`}
                     >
                       {btn.icon}
@@ -2335,13 +2836,23 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                 <span className="mx-0.5 h-4 w-px bg-gray-200" aria-hidden="true" />
 
                 <FloatingTooltip
-                  label="插入图片（自动保存至 ./assets/）"
+                  label={uploadingImage ? '正在保存图片至 ./assets/…' : '插入图片（自动保存至 ./assets/）'}
                   shortcut={formatShortcut(isMac, 'Mod+Alt+I')}
-                  placement="top"
+                  placement="bottom"
                 >
-                  <label className="inline-flex cursor-pointer items-center gap-1 rounded border border-gray-200 bg-white px-2 py-1 text-[11px] font-medium text-gray-700 hover:bg-gray-100">
-                    <ImagePlus className="h-3.5 w-3.5 text-gray-600" />
-                    <span>{uploadingImage ? '保存中...' : '图片'}</span>
+                  <label
+                    aria-label="插入图片"
+                    className={`inline-flex cursor-pointer items-center justify-center rounded p-1.5 transition ${
+                      uploadingImage
+                        ? 'text-blue-600 opacity-75'
+                        : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10'
+                    }`}
+                  >
+                    {uploadingImage ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
                     <input
                       ref={imageInputRef}
                       type="file"
@@ -2379,44 +2890,57 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                   </select>
                 )}
 
-                <div className="ml-auto flex items-center gap-1.5">
+                <div className="ml-auto flex items-center gap-1">
                   <FloatingTooltip
                     label={showLineNumbers ? '隐藏行号' : '显示行号'}
                     shortcut={formatShortcut(isMac, 'Mod+Shift+L')}
-                    placement="top"
+                    placement="bottom"
                   >
                     <button
                       type="button"
+                      data-wiki-line-numbers-button="true"
                       aria-pressed={showLineNumbers}
-                      aria-label={showLineNumbers ? '隐藏行号' : '显示行号'}
+                      aria-label="行号显示"
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={onToggleLineNumbers}
-                      className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium transition ${
+                      className={`inline-flex items-center justify-center rounded p-1.5 transition ${
                         showLineNumbers
-                          ? 'border-blue-200 bg-blue-50 text-blue-700'
-                          : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-100 hover:text-gray-900'
+                          ? 'bg-gray-900 text-white'
+                          : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10'
                       }`}
                     >
-                      <Hash className="h-3.5 w-3.5" />
-                      <span>行号</span>
+                      <span className="inline-flex h-3.5 w-3.5 items-center justify-center">
+                        <Hash className="h-3 w-3" strokeWidth={1.9} aria-hidden="true" />
+                      </span>
                     </button>
                   </FloatingTooltip>
                   {mode === 'split' && (
-                    <button
-                      type="button"
-                      onClick={() => setPreviewCollapsed((v) => !v)}
-                      title={previewCollapsed ? '展开右侧预览' : '折叠右侧预览'}
-                      className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium ${
-                        previewCollapsed
-                          ? 'border-gray-200 bg-white text-gray-700 hover:bg-gray-100'
-                          : 'border-blue-200 bg-blue-50 text-blue-700'
-                      }`}
+                    <FloatingTooltip
+                      label={previewCollapsed ? '展开右侧预览' : '折叠右侧预览'}
+                      placement="bottom"
                     >
-                      {previewCollapsed ? <PanelRightOpen className="h-3.5 w-3.5" /> : <PanelRightClose className="h-3.5 w-3.5" />}
-                      <span>{previewCollapsed ? '展开预览' : '折叠预览'}</span>
-                    </button>
+                      <button
+                        type="button"
+                        aria-pressed={previewCollapsed}
+                        aria-label="折叠右侧预览"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => setPreviewCollapsed((v) => !v)}
+                        className={`inline-flex items-center justify-center rounded p-1.5 transition ${
+                          previewCollapsed
+                            ? 'bg-gray-900 text-white'
+                            : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10'
+                        }`}
+                      >
+                        {previewCollapsed ? (
+                          <PanelRightOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : (
+                          <PanelRightClose className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                      </button>
+                    </FloatingTooltip>
                   )}
-                  {zoomControls}
+                  <span className="mx-0.5 h-4 w-px bg-gray-200" role="separator" aria-orientation="vertical" />
+                  {toolbarSaveButton}
                 </div>
                 </div>
                 <TableContextualToolbar
@@ -2425,17 +2949,29 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                   isMacPlatform={isMac}
                   onAction={handleTableAction}
                 />
+                </div>
               </div>
             )}
 
             {mode === 'preview' && (
               <div className="lj-wiki-toolbar-dock">
-                <div
-                  data-wiki-format-toolbar="true"
-                  className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-gray-50 px-3 py-1 text-[11px] text-gray-500"
-                >
-                  <span>只读预览模式 · 支持点击 [[双链]] 与本地相对链接直接跳转</span>
-                  {zoomControls}
+                <div className="lj-wiki-toolbar-card">
+                  <div
+                    role="toolbar"
+                    aria-label="文档阅读工具栏"
+                    data-wiki-format-toolbar="true"
+                    className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 text-[11px] text-gray-500"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      {viewModeSwitcher}
+                      <span className="hidden sm:inline">
+                        只读预览模式 · 支持点击 [[双链]] 与本地相对链接直接跳转
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {toolbarSaveButton}
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
@@ -2586,27 +3122,6 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                       onTriggerImagePicker={() => imageInputRef.current?.click()}
                       onRequestSave={() => void (doc.filePath ? onSave() : onSaveAs())}
                     />
-                    <div className="lj-split-status-bar">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono tabular-nums">
-                          行 {splitCursor.line}, 列 {splitCursor.col}
-                        </span>
-                        <span className="opacity-40">·</span>
-                        <span className="font-mono tabular-nums">共 {splitCursor.totalLines} 行</span>
-                        {splitCursor.selectedChars > 0 && (
-                          <>
-                            <span className="opacity-40">·</span>
-                            <span className="font-mono tabular-nums text-blue-600">
-                              已选 {splitCursor.selectedChars} 字
-                              {splitCursor.selectedLines > 1 ? `（${splitCursor.selectedLines} 行）` : ''}
-                            </span>
-                          </>
-                        )}
-                      </div>
-                      <span className="hidden text-[10px] sm:inline">
-                        原地实时渲染 · {isMac ? '⌘' : 'Ctrl'}+点击 跳转链接/双链
-                      </span>
-                    </div>
                   </div>
                   {!previewCollapsed && (
                     <div
@@ -2631,6 +3146,64 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                   dangerouslySetInnerHTML={{ __html: previewHtml }}
                 />
               )}
+            </div>
+            {/* Lightweight transparent bottom corner indicators (char count left, zoom + status icon right) */}
+            <div
+              aria-label="文档状态"
+              data-wiki-bottom-corners="true"
+              className="lj-wiki-bottom-corners"
+            >
+              <span
+                data-wiki-char-count="true"
+                className="lj-wiki-corner-pill font-mono tabular-nums"
+              >
+                {stats.chars} 字
+              </span>
+              <div className="pointer-events-none flex items-center gap-0.5">
+                {zoomControls}
+                {saving ? (
+                  <FloatingTooltip label="正在保存 Markdown 文档…" placement="top">
+                    <span
+                      role="img"
+                      aria-label="正在保存"
+                      data-wiki-sync-indicator="saving"
+                      className="lj-wiki-corner-status text-blue-600 dark:text-blue-400"
+                    >
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    </span>
+                  </FloatingTooltip>
+                ) : doc.isDirty ? (
+                  <FloatingTooltip
+                    label={
+                      autoSaveEnabled && doc.filePath
+                        ? `未保存（自动保存就绪，点击或按 ${saveShortcutLabel} 立即保存）`
+                        : `有未保存修改（点击或按 ${saveShortcutLabel} 保存）`
+                    }
+                    placement="top"
+                  >
+                    <button
+                      type="button"
+                      aria-label="有未保存修改，点击立即保存"
+                      data-wiki-sync-indicator="pending"
+                      onClick={() => void (doc.filePath ? onSave() : onSaveAs())}
+                      className="lj-wiki-corner-status text-amber-600 dark:text-amber-400"
+                    >
+                      <HardDrive className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </FloatingTooltip>
+                ) : (
+                  <FloatingTooltip label={saveStatusText || '已保存至本地磁盘'} placement="top">
+                    <span
+                      role="img"
+                      aria-label={saveStatusText || '已保存至本地磁盘'}
+                      data-wiki-sync-indicator="synced"
+                      className="lj-wiki-corner-status text-emerald-600 dark:text-emerald-400"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    </span>
+                  </FloatingTooltip>
+                )}
+              </div>
             </div>
             <TableContextMenu
               open={Boolean(tableContextMenu && mode !== 'preview' && activeTableState.inTable)}
@@ -2744,6 +3317,72 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         </aside>
         </>
       )}
+
+      <p role="status" aria-live="polite" className="sr-only">
+        {srSaveAnnouncement}
+      </p>
+
+      {saveToast &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={saveToastElRef}
+            key={saveToast.id}
+            role="region"
+            aria-label="文档保存提示"
+            data-wiki-save-toast="true"
+            data-tone={saveToast.tone}
+            {...(supportsNativePopover ? ({ popover: 'manual' } as Record<string, string>) : {})}
+            onMouseEnter={() => {
+              saveToastPinnedRef.current = true;
+              clearSaveToastTimer();
+            }}
+            onMouseLeave={() => {
+              saveToastPinnedRef.current = false;
+              if (saveToast.tone !== 'saving') {
+                scheduleSaveToastDismiss(1200);
+              }
+            }}
+            onFocus={() => {
+              saveToastPinnedRef.current = true;
+              clearSaveToastTimer();
+            }}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                saveToastPinnedRef.current = false;
+                if (saveToast.tone !== 'saving') {
+                  scheduleSaveToastDismiss(1200);
+                }
+              }
+            }}
+            className="lj-save-toast"
+          >
+            {saveToast.tone === 'saving' ? (
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-600 dark:text-blue-400" aria-hidden="true" />
+            ) : saveToast.tone === 'success' ? (
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+            ) : saveToast.tone === 'warning' ? (
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+            ) : (
+              <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-600 dark:text-rose-400" aria-hidden="true" />
+            )}
+            <span className="min-w-0 font-medium">{saveToast.title}</span>
+            {saveToast.detail && (
+              <span className="shrink-0 font-mono text-[11px] tabular-nums opacity-70">
+                {saveToast.detail}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={dismissSaveToast}
+              aria-label="关闭保存提示"
+              className="ml-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full opacity-55 transition hover:bg-black/5 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 dark:hover:bg-white/10"
+            >
+              <X className="h-3 w-3" aria-hidden="true" />
+            </button>
+          </div>,
+          document.body
+        )}
     </div>
   );
 });

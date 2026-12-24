@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer, webFrame, webUtils, type IpcRendererEvent }
 import type {
   CrystalAPI,
   ExternalFileChangeEvent,
+  McpRequestMessage,
+  McpResponseMessage,
   MenuAction,
   PersistedAppState,
   ThemePreference,
@@ -58,6 +60,16 @@ const api: CrystalAPI = {
   downloadUpdate: () => ipcRenderer.invoke('updater:download'),
   installDownloadedUpdate: () => ipcRenderer.invoke('updater:install'),
   skipUpdateVersion: (version: string | null) => ipcRenderer.invoke('updater:skip-version', version),
+
+  getMcpStatus: () => ipcRenderer.invoke('mcp:get-status'),
+  onMcpRequest: (callback) => {
+    const listener = (_event: IpcRendererEvent, req: McpRequestMessage) => callback(req);
+    ipcRenderer.on('mcp:request', listener);
+    return () => ipcRenderer.removeListener('mcp:request', listener);
+  },
+  sendMcpResponse: (resp: McpResponseMessage) => {
+    ipcRenderer.send('mcp:response', resp);
+  },
 
   onOpenPaths: (callback) => {
     const listener = (_event: IpcRendererEvent, paths: string[]) => callback(paths);

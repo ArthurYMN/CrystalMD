@@ -427,6 +427,7 @@ html[data-theme='dark'] .ProseMirror .selectedCell::after {
   --lj-canvas: #ffffff;
   --lj-sidebar: #f7f7f8;
   --lj-surface: #ffffff;
+  --lj-sticky-toolbar-shadow: 0 8px 24px -6px rgb(0 0 0 / 0.12), 0 2px 6px -2px rgb(0 0 0 / 0.06);
   --lj-surface-2: #f7f7f8;
   --lj-surface-3: #f0f0f2;
   --lj-surface-4: #e7e7ea;
@@ -450,6 +451,7 @@ html[data-theme='dark'] .ProseMirror .selectedCell::after {
   --lj-selection-bg-strong: rgba(79, 70, 229, 0.28);
   --lj-selection-bg-inactive: rgba(99, 102, 241, 0.11);
   --lj-selection-fg: #1e1b4b;
+  --lj-accent-violet: #6366f1;
   --lj-selection-code-bg: rgba(129, 140, 248, 0.36);
   --lj-selection-code-fg: #f8fafc;
   --lj-selection-mark-bg: rgba(79, 70, 229, 0.32);
@@ -471,6 +473,7 @@ html[data-theme='dark'] {
   --lj-canvas: #0f0f11;
   --lj-sidebar: #141416;
   --lj-surface: #18181b;
+  --lj-sticky-toolbar-shadow: 0 10px 28px -6px rgb(0 0 0 / 0.48), 0 2px 8px -2px rgb(0 0 0 / 0.28);
   --lj-surface-2: #1d1d21;
   --lj-surface-3: #242428;
   --lj-surface-4: #2c2c31;
@@ -492,6 +495,7 @@ html[data-theme='dark'] {
   --lj-selection-bg-strong: rgba(129, 140, 248, 0.42);
   --lj-selection-bg-inactive: rgba(129, 140, 248, 0.18);
   --lj-selection-fg: #eef2ff;
+  --lj-accent-violet: #818cf8;
   --lj-selection-code-bg: rgba(129, 140, 248, 0.4);
   --lj-selection-code-fg: #f8fafc;
   --lj-selection-mark-bg: rgba(129, 140, 248, 0.42);
@@ -876,16 +880,16 @@ html[data-theme='dark'] .lj-wysiwyg-shell:focus-within {
 .lj-editor-gutter {
   flex-shrink: 0;
   user-select: none;
-  background-color: #fafafa;
-  border-right: 1px solid var(--lj-border);
+  background-color: transparent;
+  border-right: 0;
   color: #a1a1aa;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
 html[data-theme='dark'] .lj-editor-gutter {
-  background-color: var(--lj-surface-2);
-  border-right-color: var(--lj-border);
+  background-color: transparent;
+  border-right: 0;
   color: var(--lj-text-subtle);
 }
 
@@ -898,28 +902,28 @@ html[data-theme='dark'] .lj-editor-gutter {
   text-align: right;
   cursor: pointer;
   color: inherit;
-  transition: color 120ms ease, background-color 120ms ease;
+  transition: color 120ms ease;
 }
 
 .lj-editor-gutter-btn:hover {
   color: #3f3f46;
-  background-color: rgba(24, 24, 27, 0.04);
+  background-color: transparent;
 }
 
 .lj-editor-gutter-btn.lj-editor-gutter-active {
   color: #18181b;
   font-weight: 600;
-  background-color: rgba(24, 24, 27, 0.045);
+  background-color: transparent;
 }
 
 html[data-theme='dark'] .lj-editor-gutter-btn:hover {
   color: var(--lj-text-2);
-  background-color: rgba(255, 255, 255, 0.05);
+  background-color: transparent;
 }
 
 html[data-theme='dark'] .lj-editor-gutter-btn.lj-editor-gutter-active {
   color: var(--lj-text);
-  background-color: rgba(255, 255, 255, 0.075);
+  background-color: transparent;
 }
 
 /* Window-wide luminous Crystal Indigo Halo text selection & caret styling (outside @layer base for priority) */
@@ -1056,9 +1060,10 @@ textarea {
   padding: 0 0.25rem;
 }
 
-.lj-live-cm-host .cm-gutters {
-  background-color: var(--lj-surface-2);
-  border-right: 1px solid var(--lj-border);
+.lj-live-cm-host .cm-gutters,
+.lj-live-cm-host .cm-gutters.cm-gutters-before {
+  background-color: transparent;
+  border-right: 0;
   color: var(--lj-text-subtle);
   font-family: var(--font-mono);
   font-size: calc(0.72rem * var(--crystal-zoom, 1));
@@ -1081,13 +1086,13 @@ html[data-theme='dark'] .lj-live-cm-host .cm-activeLine {
 }
 
 .lj-live-cm-host .cm-activeLineGutter {
-  background-color: rgba(99, 102, 241, 0.08);
+  background-color: transparent;
   color: var(--lj-text);
   font-weight: 600;
 }
 
 html[data-theme='dark'] .lj-live-cm-host .cm-activeLineGutter {
-  background-color: rgba(129, 140, 248, 0.14);
+  background-color: transparent;
   color: #eef2ff;
 }
 
@@ -1574,12 +1579,222 @@ html[data-theme='dark'] .lj-live-cm-host .cm-md-table mark {
   font-size: 11px;
 }
 
-/* Sticky formatting toolbar dock: edge-to-edge single-line seam */
+/* Floating rounded-card sticky toolbar dock */
 .lj-wiki-toolbar-dock {
   position: sticky;
   top: 0;
   z-index: 25;
-  background-color: var(--lj-surface);
+  padding: 0.5rem 0.625rem 0.35rem;
+  background: linear-gradient(
+    to bottom,
+    var(--lj-surface) 0%,
+    color-mix(in srgb, var(--lj-surface) 92%, transparent) 68%,
+    transparent 100%
+  );
+  pointer-events: none;
+  container-type: scroll-state;
+  container-name: wiki-toolbar-dock;
+}
+
+.lj-wiki-toolbar-card {
+  pointer-events: auto;
+  overflow: visible;
+  border-radius: 0.75rem;
+  border: 1px solid var(--lj-border-strong);
+  background-color: color-mix(in srgb, var(--lj-surface) 96%, var(--lj-surface-2));
+  backdrop-filter: blur(12px);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 12px -4px rgb(0 0 0 / 0.07);
+  transition:
+    box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms ease;
+}
+
+html[data-theme='dark'] .lj-wiki-toolbar-card {
+  background-color: color-mix(in srgb, var(--lj-surface-2) 94%, transparent);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 6px 16px -6px rgb(0 0 0 / 0.42);
+}
+
+.lj-wiki-toolbar-card .lj-table-context-bar {
+  border-top: 1px solid #bfdbfe;
+  border-bottom: 0;
+  border-radius: 0 0 0.7rem 0.7rem;
+}
+
+html[data-theme='dark'] .lj-wiki-toolbar-card .lj-table-context-bar {
+  border-top-color: rgba(96, 165, 250, 0.3);
+  border-bottom: 0;
+}
+
+@container wiki-toolbar-dock scroll-state(stuck: top) {
+  .lj-wiki-toolbar-card {
+    box-shadow: var(--lj-sticky-toolbar-shadow, 0 8px 24px -6px rgb(0 0 0 / 0.12), 0 2px 6px -2px rgb(0 0 0 / 0.06));
+  }
+}
+
+/* Lightweight transparent bottom corner indicators (char count left, zoom + status icon right) */
+.lj-wiki-bottom-corners {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.45rem 0.75rem 0.55rem;
+  pointer-events: none;
+}
+
+.lj-wiki-corner-pill {
+  pointer-events: none;
+  user-select: none;
+  padding: 0.15rem 0.35rem;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--lj-accent-violet);
+  opacity: 0.9;
+}
+
+.lj-wiki-corner-status {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background-color: transparent;
+  transition: background-color 140ms ease;
+}
+
+.lj-wiki-corner-status:hover {
+  background-color: var(--lj-hover);
+}
+
+/* Subtle bottom-right save confirmation toast (supports native popover="manual" top-layer) */
+.lj-save-toast {
+  position: fixed;
+  inset: auto 1.25rem 3rem auto;
+  margin: 0;
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  max-width: calc(100vw - 2rem);
+  border-radius: 0.75rem;
+  border: 1px solid var(--lj-border-strong);
+  background-color: color-mix(in srgb, var(--lj-surface) 94%, transparent);
+  padding: 0.5rem 0.75rem;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--lj-text);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 24px -6px rgb(0 0 0 / 0.14);
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 180ms ease,
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    display 180ms,
+    overlay 180ms;
+  transition-behavior: allow-discrete;
+}
+
+.lj-save-toast[data-tone='error'] {
+  border-color: rgb(244 63 94 / 0.42);
+}
+
+.lj-save-toast[data-tone='warning'] {
+  border-color: rgb(245 158 11 / 0.45);
+}
+
+.lj-save-toast[data-tone='success'] {
+  border-color: rgb(16 185 129 / 0.35);
+}
+
+html[data-theme='dark'] .lj-save-toast {
+  box-shadow: 0 10px 28px -6px rgb(0 0 0 / 0.5);
+}
+
+@starting-style {
+  .lj-save-toast {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.lj-save-toast[popover]:not(:is(:popover-open, .\:popover-open)) {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lj-save-toast,
+  .lj-wiki-toolbar-card,
+  .lj-wiki-corner-status,
+  .lj-agent-review-bubble {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* ==========================================================================
+   Agent Edit Highlight & Floating Review Bubble (MCP Live Co-pilot)
+   ========================================================================== */
+.lj-agent-diff-highlight,
+.lj-live-cm-host .cm-agent-diff-highlight {
+  background-color: rgba(16, 185, 129, 0.22);
+  box-shadow: inset 0 -2px 0 rgba(16, 185, 129, 0.65);
+  border-radius: 3px;
+  padding: 0.02em 0.08em;
+  transition: background-color 220ms ease;
+}
+
+html[data-theme='dark'] .lj-agent-diff-highlight,
+html[data-theme='dark'] .lj-live-cm-host .cm-agent-diff-highlight {
+  background-color: rgba(16, 185, 129, 0.28);
+  box-shadow: inset 0 -2px 0 rgba(52, 211, 153, 0.72);
+}
+
+@keyframes lj-agent-bubble-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.lj-agent-review-bubble {
+  position: fixed;
+  left: 50%;
+  bottom: 2.25rem;
+  transform: translate(-50%, 0);
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  max-width: min(640px, calc(100vw - 2rem));
+  padding: 0.55rem 0.65rem 0.55rem 0.85rem;
+  border-radius: 9999px;
+  border: 1px solid rgba(16, 185, 129, 0.42);
+  background-color: color-mix(in srgb, var(--lj-surface) 94%, transparent);
+  color: var(--lj-text);
+  backdrop-filter: blur(14px);
+  box-shadow:
+    0 12px 32px -8px rgb(0 0 0 / 0.18),
+    0 0 0 3px rgba(16, 185, 129, 0.12);
+  animation: lj-agent-bubble-in 190ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-theme='dark'] .lj-agent-review-bubble {
+  border-color: rgba(52, 211, 153, 0.45);
+  background-color: color-mix(in srgb, var(--lj-surface-2) 94%, transparent);
+  box-shadow:
+    0 14px 36px -8px rgb(0 0 0 / 0.55),
+    0 0 0 3px rgba(52, 211, 153, 0.14);
 }
 
 /* Sticky formatting toolbar top-edge mask prevents scrolled text peeking above p-4 container */

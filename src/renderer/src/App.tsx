@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronsLeft, ChevronsRight, Folder } from 'lucide-react';
+import { Check, ChevronsLeft, ChevronsRight, Folder, RotateCcw, Sparkles } from 'lucide-react';
 import type {
+  AgentEditReviewState,
   BacklinkItem,
+  EditorSelectionSnapshot,
   EditorViewMode,
   LocalDoc,
   LocalFolder,
@@ -117,8 +119,11 @@ export const App: React.FC = () => {
   const [quickOpenOpen, setQuickOpenOpen] = useState(false);
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
   const [quickSearchInitialQuery, setQuickSearchInitialQuery] = useState('');
+  const [agentReview, setAgentReview] = useState<AgentEditReviewState | null>(null);
+  const modeRef = useRef<EditorViewMode>(mode);
+  modeRef.current = mode;
 
-  const [appVersion, setAppVersion] = useState('1.0.8');
+  const [appVersion, setAppVersion] = useState('1.0.9');
   const [customUpdateServerUrl, setCustomUpdateServerUrl] = useState('');
   const [autoCheckUpdates, setAutoCheckUpdates] = useState(true);
   const [customUpdatePublicKey, setCustomUpdatePublicKey] = useState('');
@@ -1198,6 +1203,209 @@ export const App: React.FC = () => {
     prevWantBothCollapsedRef.current = wantBothCollapsed;
   }, [wantBothCollapsed]);
 
+  const handleAcceptAgentReview = useCallback(() => {
+    editorHandleRef.current?.clearAgentHighlight();
+    setAgentReview(null);
+  }, []);
+
+  const handleUndoAgentReview = useCallback(() => {
+    setAgentReview((curr) => {
+      if (curr) {
+        editorHandleRef.current?.revertAgentEdit(curr);
+      }
+      return null;
+    });
+  }, []);
+
+  // Dismiss review bubble if user switches to a different tab
+  useEffect(() => {
+    if (agentReview && activeTabId !== agentReview.tabId) {
+      setAgentReview(null);
+    }
+  }, [activeTabId, agentReview]);
+
+  // MCP live editor command router (127.0.0.1 Streamable HTTP bridge)
+  useEffect(() => {
+    const unsubscribe = window.crystalAPI.onMcpRequest(async (req) => {
+      const replyOk = (data: unknown) =>
+        window.crystalAPI.sendMcpResponse({ id: req.id, ok: true, data });
+      const replyErr = (err: unknown) =>
+        window.crystalAPI.sendMcpResponse({
+          id: req.id,
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+
+      try {
+        const currentTabs = tabsRef.current;
+        const currentActiveId = activeTabIdRef.current;
+        const currentActive = currentTabs.find((t) => t.tabId === currentActiveId) ?? null;
+
+        if (req.tool === 'get_editor_context') {
+          const snap = currentActive ? editorHandleRef.current?.getSelectionSnapshot() : null;
+          const headings = currentActive
+            ? extractMarkdownHeadings(currentActive.content).map((h, index) => ({
+                index,
+                level: h.level,
+                text: h.text,
+                lineNumber: (h.lineIndex ?? 0) + 1,
+              }))
+            : [];
+          const payload: EditorSelectionSnapshot = {
+            tabId: currentActive?.tabId ?? null,
+            filePath: currentActive?.filePath ?? null,
+            title: currentActive?.title ?? '',
+            mode: modeRef.current,
+            dirty: currentActive ? currentActive.content !== currentActive.savedContent : false,
+            selectedText: snap?.selectedText ?? '',
+            hasSelection: snap?.hasSelection ?? false,
+            from: snap?.from ?? 0,
+            to: snap?.to ?? 0,
+            cursorLine: snap?.cursorLine,
+            contextBefore: snap?.contextBefore ?? '',
+            contextAfter: snap?.contextAfter ?? '',
+            openTabs: currentTabs.map((t) => ({
+              tabId: t.tabId,
+              filePath: t.filePath,
+              title: t.title,
+              dirty: t.content !== t.savedContent,
+              active: t.tabId === currentActiveId,
+            })),
+            headings,
+          };
+          replyOk(payload);
+          return;
+        }
+
+        if (req.tool === 'replace_selection' || req.tool === 'insert_at_cursor') {
+          if (!currentActive || !editorHandleRef.current) {
+            replyErr('当前没有打开的编辑标签页');
+            return;
+          }
+          const markdown =
+            req.tool === 'replace_selection'
+              ? String(req.args.newMarkdown ?? '')
+              : String(req.args.markdown ?? '');
+          const position = req.args.position === 'end' ? 'end' : 'cursor';
+          const expectedSelection =
+            typeof req.args.expectedSelection === 'string'
+              ? req.args.expectedSelection
+              : undefined;
+          const summary =
+            typeof req.args.summary === 'string' && req.args.summary.trim()
+              ? req.args.summary.trim()
+              : req.tool === 'replace_selection'
+              ? 'Agent 已替换选中内容'
+              : 'Agent 已插入内容';
+
+          const res = editorHandleRef.current.applyAgentEdit({
+            action: req.tool,
+            markdown,
+            position,
+            expectedSelection,
+          });
+          if (!res.ok) {
+            replyErr(res.error || '编辑操作失败');
+            return;
+          }
+
+          setAgentReview({
+            id: req.id,
+            tabId: currentActive.tabId,
+            mode: modeRef.current,
+            action: req.tool,
+            summary,
+            oldText: res.oldText ?? '',
+            newText: res.newText ?? markdown,
+            prevContent: res.prevContent ?? currentActive.content,
+            prevSelectionFrom: res.prevSelectionFrom,
+            prevSelectionTo: res.prevSelectionTo,
+            createdAt: Date.now(),
+          });
+
+          replyOk({
+            ok: true,
+            filePath: currentActive.filePath,
+            mode: modeRef.current,
+            range: res.range,
+            pendingUserReview: true,
+            message: '已在编辑器高亮显示修改处，并弹出确认/撤销浮窗。',
+          });
+          return;
+        }
+
+        if (req.tool === 'open_and_focus') {
+          const filePath = String(req.args.filePath ?? '').trim();
+          if (!filePath) {
+            replyErr('缺少 filePath 参数');
+            return;
+          }
+          await openFileInTab(filePath);
+          const lineNumber =
+            typeof req.args.lineNumber === 'number' ? req.args.lineNumber : undefined;
+          const headingIndex =
+            typeof req.args.headingIndex === 'number' ? req.args.headingIndex : undefined;
+          if (lineNumber !== undefined || headingIndex !== undefined) {
+            requestAnimationFrame(() => {
+              if (headingIndex !== undefined) {
+                editorHandleRef.current?.jumpToHeadingIndex(headingIndex);
+              } else if (lineNumber !== undefined) {
+                editorHandleRef.current?.jumpToLine(lineNumber);
+              }
+            });
+          }
+          replyOk({ ok: true, filePath, lineNumber, headingIndex });
+          return;
+        }
+
+        if (req.tool === 'editor_control') {
+          const action = String(req.args.action ?? '');
+          if (action === 'undo') {
+            if (agentReview) {
+              handleUndoAgentReview();
+            } else {
+              editorHandleRef.current?.undo();
+            }
+            replyOk({ ok: true, action });
+            return;
+          }
+          if (action === 'redo') {
+            editorHandleRef.current?.redo();
+            replyOk({ ok: true, action });
+            return;
+          }
+          if (action === 'save') {
+            if (!currentActive) {
+              replyErr('当前没有激活的标签页');
+              return;
+            }
+            await saveTabToDisk(currentActive, false);
+            replyOk({ ok: true, action, filePath: currentActive.filePath });
+            return;
+          }
+          if (action === 'set_mode') {
+            const nextMode = req.args.mode as EditorViewMode | undefined;
+            if (nextMode !== 'wysiwyg' && nextMode !== 'split' && nextMode !== 'preview') {
+              replyErr('mode 必须是 wysiwyg / split / preview 之一');
+              return;
+            }
+            setMode(nextMode);
+            replyOk({ ok: true, action, mode: nextMode });
+            return;
+          }
+          replyErr(`不支持的 editor_control action: ${action}`);
+          return;
+        }
+
+        replyErr(`未知工具: ${req.tool}`);
+      } catch (err) {
+        replyErr(err);
+      }
+    });
+
+    return () => unsubscribe();
+  }, [agentReview, handleUndoAgentReview, openFileInTab, saveTabToDisk]);
+
   return (
     <div
       onDragOver={(e) => {
@@ -1637,6 +1845,50 @@ export const App: React.FC = () => {
           </div>
         )}
       </NativeModal>
+
+      {/* Floating Agent Edit Review Bubble */}
+      {agentReview && (
+        <div
+          className="lj-agent-review-bubble"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+              <Sparkles className="h-3.5 w-3.5" />
+            </span>
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="truncate text-xs font-semibold">
+                {agentReview.summary}
+              </span>
+              <span className="shrink-0 rounded-full bg-emerald-500/10 px-2 py-0.5 font-mono text-[10.5px] font-medium text-emerald-700 dark:text-emerald-300">
+                {agentReview.oldText.length > 0 ? `-${agentReview.oldText.length} ` : ''}
+                +{agentReview.newText.length} 字
+              </span>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleUndoAgentReview}
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--lj-border-strong)] bg-[var(--lj-surface)] px-2.5 py-1 text-xs font-medium text-[var(--lj-text)] transition hover:bg-[var(--lj-hover)]"
+              title="撤销 Agent 修改并恢复原文"
+            >
+              <RotateCcw className="h-3 w-3" />
+              撤销
+            </button>
+            <button
+              type="button"
+              onClick={handleAcceptAgentReview}
+              className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-emerald-500"
+              title="确认保留本次修改并清除高亮"
+            >
+              <Check className="h-3 w-3" />
+              确认
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

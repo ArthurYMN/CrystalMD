@@ -26,7 +26,7 @@ import { defaultKeymap, history, redo as cmRedo, redoDepth, undo as cmUndo, undo
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { GFM } from '@lezer/markdown';
 import { toLocalAssetUrl } from '../utils/markdown.js';
-import { matchMarkdownShortcut } from '../utils/shortcuts.js';
+import { isSaveShortcutEvent, matchMarkdownShortcut } from '../utils/shortcuts.js';
 import {
   EMPTY_ACTIVE_FORMATS,
   INITIAL_CURSOR_POSITION,
@@ -94,6 +94,32 @@ export interface LiveMarkdownSourceEditorHandle {
   runTableAction: (action: TableActionId) => { ok: boolean; copiedText?: string; message?: string };
   insertTableGrid: (rows: number, cols: number) => void;
   requestMeasure: () => void;
+  getSelectionSnapshot: () => {
+    from: number;
+    to: number;
+    selectedText: string;
+    hasSelection: boolean;
+    cursorLine: number;
+    contextBefore: string;
+    contextAfter: string;
+  } | null;
+  applyAgentEdit: (opts: {
+    action: 'replace_selection' | 'insert_at_cursor';
+    markdown: string;
+    position?: 'cursor' | 'end';
+    expectedSelection?: string;
+  }) => {
+    ok: boolean;
+    error?: string;
+    oldText?: string;
+    newText?: string;
+    prevContent?: string;
+    prevSelectionFrom?: number;
+    prevSelectionTo?: number;
+    range?: { from: number; to: number };
+  };
+  clearAgentHighlight: () => void;
+  revertAgentEdit: (prevContent: string, prevFrom?: number, prevTo?: number) => void;
 }
 
 export interface LiveMarkdownSourceEditorProps {
@@ -136,6 +162,32 @@ interface EditorCallbacks {
 
 const refreshDecorationsEffect = StateEffect.define<null>();
 const externalSyncAnnotation = Annotation.define<boolean>();
+const setAgentHighlightEffect = StateEffect.define<{ from: number; to: number } | null>();
+
+const agentHighlightField = StateField.define<DecorationSet>({
+  create() {
+    return Decoration.none;
+  },
+  update(decos, tr) {
+    let next = decos.map(tr.changes);
+    for (const eff of tr.effects) {
+      if (eff.is(setAgentHighlightEffect)) {
+        if (!eff.value || eff.value.to <= eff.value.from) {
+          next = Decoration.none;
+        } else {
+          const from = Math.max(0, Math.min(tr.state.doc.length, eff.value.from));
+          const to = Math.max(from, Math.min(tr.state.doc.length, eff.value.to));
+          next =
+            to > from
+              ? Decoration.set([Decoration.mark({ class: 'cm-agent-diff-highlight' }).range(from, to)])
+              : Decoration.none;
+        }
+      }
+    }
+    return next;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
 
 function getFenceInfoByLine(
   docText: string
@@ -1182,6 +1234,7 @@ export const LiveMarkdownSourceEditor = forwardRef<LiveMarkdownSourceEditorHandl
           editableCompartmentRef.current.of(buildEditableExtension(canEditRef.current)),
           blockField,
           inlinePlugin,
+          agentHighlightField,
           keymap.of([
             {
               key: 'Mod-z',
@@ -1269,13 +1322,15 @@ export const LiveMarkdownSourceEditor = forwardRef<LiveMarkdownSourceEditorHandl
           ]),
           EditorView.domEventHandlers({
             keydown(event, view) {
-              if (event.isComposing) return false;
-              const mod = isMacRef.current ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-              if (mod && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') {
-                callbacksRef.current.onRequestSave?.();
+              if (isSaveShortcutEvent(event)) {
                 event.preventDefault();
+                event.stopPropagation();
+                if (!event.repeat) {
+                  callbacksRef.current.onRequestSave?.();
+                }
                 return true;
               }
+              if (event.isComposing) return false;
               if (!canEditRef.current) return false;
               const action = matchMarkdownShortcut(event);
               if (!action) return false;
@@ -1685,6 +1740,119 @@ export const LiveMarkdownSourceEditor = forwardRef<LiveMarkdownSourceEditorHandl
         },
         requestMeasure() {
           viewRef.current?.requestMeasure();
+        },
+        getSelectionSnapshot() {
+          const view = viewRef.current;
+          if (!view) return null;
+          const doc = view.state.doc;
+          const sel = view.state.selection.main;
+          const selectedText = doc.sliceString(sel.from, sel.to);
+          const line = doc.lineAt(sel.head);
+          const contextBefore = doc.sliceString(Math.max(0, sel.from - 240), sel.from);
+          const contextAfter = doc.sliceString(sel.to, Math.min(doc.length, sel.to + 240));
+          return {
+            from: sel.from,
+            to: sel.to,
+            selectedText,
+            hasSelection: sel.to > sel.from,
+            cursorLine: line.number,
+            contextBefore,
+            contextAfter,
+          };
+        },
+        applyAgentEdit({ action, markdown: mdText, position = 'cursor', expectedSelection }) {
+          const view = viewRef.current;
+          if (!view || !canEditRef.current) {
+            return { ok: false, error: '当前源码编辑器不可编辑' };
+          }
+          const doc = view.state.doc;
+          const prevContent = doc.toString();
+          const sel = view.state.selection.main;
+
+          if (action === 'replace_selection') {
+            if (sel.to <= sel.from) {
+              return { ok: false, error: '当前没有选中文本，无法执行 replace_selection；请先让用户选中文本或改用 insert_at_cursor。' };
+            }
+            const currentSelected = doc.sliceString(sel.from, sel.to);
+            if (expectedSelection !== undefined && currentSelected !== expectedSelection) {
+              return {
+                ok: false,
+                error: '选区在操作期间已发生变化，已取消替换以防误覆盖。请重新调用 get_editor_context 获取最新选区。',
+              };
+            }
+            const insertFrom = sel.from;
+            const insertTo = insertFrom + mdText.length;
+            view.dispatch({
+              changes: { from: sel.from, to: sel.to, insert: mdText },
+              selection: { anchor: insertFrom, head: insertTo },
+              effects: [
+                setAgentHighlightEffect.of({ from: insertFrom, to: insertTo }),
+                EditorView.scrollIntoView(insertFrom, { y: 'center' }),
+              ],
+              userEvent: 'input.agent',
+            });
+            view.focus();
+            return {
+              ok: true,
+              oldText: currentSelected,
+              newText: mdText,
+              prevContent,
+              prevSelectionFrom: sel.from,
+              prevSelectionTo: sel.to,
+              range: { from: insertFrom, to: insertTo },
+            };
+          }
+
+          // insert_at_cursor
+          const targetPos = position === 'end' ? doc.length : sel.to;
+          const insertText = position === 'end' && prevContent.length > 0 && !prevContent.endsWith('\n')
+            ? `\n\n${mdText}`
+            : mdText;
+          const insertFrom = targetPos;
+          const insertTo = insertFrom + insertText.length;
+          view.dispatch({
+            changes: { from: targetPos, to: targetPos, insert: insertText },
+            selection: { anchor: insertFrom, head: insertTo },
+            effects: [
+              setAgentHighlightEffect.of({ from: insertFrom, to: insertTo }),
+              EditorView.scrollIntoView(insertFrom, { y: 'center' }),
+            ],
+            userEvent: 'input.agent',
+          });
+          view.focus();
+          return {
+            ok: true,
+            oldText: '',
+            newText: insertText,
+            prevContent,
+            prevSelectionFrom: sel.from,
+            prevSelectionTo: sel.to,
+            range: { from: insertFrom, to: insertTo },
+          };
+        },
+        clearAgentHighlight() {
+          const view = viewRef.current;
+          if (!view) return;
+          view.dispatch({
+            effects: setAgentHighlightEffect.of(null),
+          });
+        },
+        revertAgentEdit(prevContent, prevFrom, prevTo) {
+          const view = viewRef.current;
+          if (!view || !canEditRef.current) return;
+          const currentLen = view.state.doc.length;
+          const nextAnchor = Math.max(0, Math.min(prevContent.length, prevFrom ?? 0));
+          const nextHead = Math.max(nextAnchor, Math.min(prevContent.length, prevTo ?? nextAnchor));
+          view.dispatch({
+            changes: { from: 0, to: currentLen, insert: prevContent },
+            selection: { anchor: nextAnchor, head: nextHead },
+            effects: [
+              setAgentHighlightEffect.of(null),
+              EditorView.scrollIntoView(nextAnchor, { y: 'center' }),
+            ],
+            userEvent: 'undo.agent',
+          });
+          view.focus();
         },
       }),
       []

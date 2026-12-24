@@ -172,6 +172,76 @@ export interface PathStatResult {
   isMarkdown: boolean;
 }
 
+export type McpToolName =
+  | 'get_editor_context'
+  | 'replace_selection'
+  | 'insert_at_cursor'
+  | 'open_and_focus'
+  | 'editor_control';
+
+export interface McpRequestMessage {
+  id: string;
+  tool: McpToolName;
+  args: Record<string, unknown>;
+}
+
+export interface McpResponseMessage {
+  id: string;
+  ok: boolean;
+  data?: unknown;
+  error?: string;
+}
+
+export interface McpServerStatus {
+  enabled: boolean;
+  running: boolean;
+  port: number;
+  url: string | null;
+  error: string | null;
+}
+
+export interface EditorSelectionSnapshot {
+  tabId: string | null;
+  filePath: string | null;
+  title: string;
+  mode: EditorViewMode;
+  dirty: boolean;
+  selectedText: string;
+  hasSelection: boolean;
+  from: number;
+  to: number;
+  cursorLine?: number;
+  contextBefore: string;
+  contextAfter: string;
+  openTabs: Array<{
+    tabId: string;
+    filePath: string | null;
+    title: string;
+    dirty: boolean;
+    active: boolean;
+  }>;
+  headings: Array<{
+    index: number;
+    level: number;
+    text: string;
+    lineNumber: number;
+  }>;
+}
+
+export interface AgentEditReviewState {
+  id: string;
+  tabId: string;
+  mode: EditorViewMode;
+  action: 'replace_selection' | 'insert_at_cursor';
+  summary: string;
+  oldText: string;
+  newText: string;
+  prevContent: string;
+  prevSelectionFrom?: number;
+  prevSelectionTo?: number;
+  createdAt: number;
+}
+
 export interface CrystalAPI {
   // App & state
   getState: () => Promise<PersistedAppState>;
@@ -227,6 +297,11 @@ export interface CrystalAPI {
   downloadUpdate: () => Promise<UpdateStatusState>;
   installDownloadedUpdate: () => Promise<{ ok: boolean; mode: 'relaunch' | 'opened-installer'; message: string }>;
   skipUpdateVersion: (version: string | null) => Promise<void>;
+
+  // MCP local server bridge
+  getMcpStatus: () => Promise<McpServerStatus>;
+  onMcpRequest: (callback: (req: McpRequestMessage) => void) => () => void;
+  sendMcpResponse: (resp: McpResponseMessage) => void;
 
   // Main -> Renderer push events
   onOpenPaths: (callback: (paths: string[]) => void) => () => void;

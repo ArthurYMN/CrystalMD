@@ -13,6 +13,7 @@ import {
   shell,
 } from 'electron';
 import { installAppMenu } from './menu.js';
+import { CrystalMcpServer } from './mcpServer.js';
 import { StateStore } from './stateStore.js';
 import { CrystalUpdater } from './updater.js';
 import {
@@ -45,6 +46,7 @@ let mainWindow: BrowserWindow | null = null;
 let stateStore: StateStore;
 let watcher: WorkspaceWatcher;
 let updater: CrystalUpdater;
+let mcpServer: CrystalMcpServer;
 let startupUpdateTimer: ReturnType<typeof setTimeout> | null = null;
 let activeWorkspaceRoot: string | null = null;
 const authorizedRoots = new Set<string>();
@@ -404,6 +406,11 @@ function registerIpcHandlers(): void {
   ipcMain.handle('updater:skip-version', async (_event, version: string | null) => {
     await stateStore.update({ skippedUpdateVersion: version });
   });
+
+  ipcMain.handle('mcp:get-status', () => mcpServer.getStatus());
+  ipcMain.on('mcp:response', (_event, resp) => {
+    mcpServer.handleRendererResponse(resp);
+  });
 }
 
 app.whenReady().then(async () => {
@@ -420,6 +427,8 @@ app.whenReady().then(async () => {
   watcher = new WorkspaceWatcher((event) => {
     mainWindow?.webContents.send('fs:event', event);
   });
+
+  mcpServer = new CrystalMcpServer(() => mainWindow);
 
   protocol.handle('crystal-asset', async (request) => {
     try {
@@ -445,6 +454,7 @@ app.whenReady().then(async () => {
   }
 
   await createMainWindow();
+  await mcpServer.start();
 
   if (stateStore.getPublicState().autoCheckUpdates) {
     startupUpdateTimer = setTimeout(() => {
@@ -472,4 +482,5 @@ app.on('before-quit', () => {
     startupUpdateTimer = null;
   }
   watcher?.closeAll();
+  void mcpServer?.stop();
 });
