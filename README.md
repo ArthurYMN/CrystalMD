@@ -25,7 +25,7 @@
   <img src="./docs/images/hero-mcp-copilot.png" alt="CrystalMD 主界面与 MCP Agent 现场高亮确认浮窗" width="100%" />
 </p>
 
-> **源自「灵晶知枢 (Lingjing Nexus)」知识库编辑器模块**，现以 **MIT 协议** 正式开源。所有笔记始终以标准 `.md` 与便携 `./assets/` 目录保存在本地硬盘，零云端绑定。
+> **纯本地优先的跨平台开源 Markdown 桌面编辑器**，基于 **MIT 协议** 发布。所有笔记始终以标准 `.md` 与便携 `./assets/` 目录保存在本地硬盘，零云端绑定。
 
 ---
 

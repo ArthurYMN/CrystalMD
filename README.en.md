@@ -25,7 +25,7 @@
   <img src="./docs/images/hero-mcp-copilot.png" alt="CrystalMD workspace showing emerald MCP edit highlight and floating Accept/Undo bubble" width="100%" />
 </p>
 
-> Born from the knowledge editor module of **Lingjing Nexus**, now open source under the **MIT License**. Your notes always live on your own drive as standard `.md` files with portable `./assets/` folders—zero cloud lock-in.
+> **A local-first, open-source cross-platform Markdown desktop editor**, released under the **MIT License**. Your notes always live on your own drive as standard `.md` files with portable `./assets/` folders—zero cloud lock-in.
 
 ---
 
