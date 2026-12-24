@@ -178,7 +178,7 @@ export class CrystalMcpServer {
   private createProtocolServer(): McpServer {
     const mcp = new McpServer({
       name: 'crystalmd',
-      version: '1.0.10',
+      version: '1.0.11',
     });
 
     const formatToolResult = (data: unknown) => ({

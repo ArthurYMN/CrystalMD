@@ -127,7 +127,7 @@ export const App: React.FC = () => {
   const modeRef = useRef<EditorViewMode>(mode);
   modeRef.current = mode;
 
-  const [appVersion, setAppVersion] = useState('1.0.10');
+  const [appVersion, setAppVersion] = useState('1.0.11');
   const [customUpdateServerUrl, setCustomUpdateServerUrl] = useState('');
   const [autoCheckUpdates, setAutoCheckUpdates] = useState(true);
   const [customUpdatePublicKey, setCustomUpdatePublicKey] = useState('');
