@@ -13,21 +13,29 @@ import type {
 
 export const DEFAULT_MCP_PORT = 47821;
 const MCP_REQUEST_TIMEOUT_MS = 10_000;
+const MCP_MAX_BODY_BYTES = 1 * 1024 * 1024;
 
-function resolveConfiguredPort(): number {
-  const raw = process.env.CRYSTALMD_MCP_PORT;
-  if (!raw) return DEFAULT_MCP_PORT;
-  const parsed = Number(raw);
-  if (Number.isInteger(parsed) && parsed > 0 && parsed <= 65535) return parsed;
-  return DEFAULT_MCP_PORT;
+export interface CrystalMcpOptions {
+  port?: number;
+  enabled?: boolean;
+  requireToken?: boolean;
+  authToken?: string;
+  authorizeOpenPath?: (filePath: string) => Promise<{ ok: boolean; error?: string; resolvedPath?: string }>;
+  onStatusChange?: (status: McpServerStatus) => void;
 }
 
-function isAllowedHostHeader(host: string | undefined): boolean {
-  if (!host) return true;
+export function sanitizeMcpPort(input: unknown, fallback = DEFAULT_MCP_PORT): number {
+  const parsed = Number(input);
+  if (Number.isInteger(parsed) && parsed >= 1024 && parsed <= 65535) return parsed;
+  return fallback;
+}
+
+export function isAllowedHostHeader(host: string | undefined): boolean {
+  if (!host) return false;
   return /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(host.trim());
 }
 
-function isAllowedOriginHeader(origin: string | undefined): boolean {
+export function isAllowedOriginHeader(origin: string | undefined): boolean {
   if (!origin) return true;
   try {
     const parsed = new URL(origin);
@@ -37,15 +45,35 @@ function isAllowedOriginHeader(origin: string | undefined): boolean {
   }
 }
 
+export function isCrossSiteFetchHeader(secFetchSite: string | string[] | undefined): boolean {
+  if (!secFetchSite) return false;
+  const val = Array.isArray(secFetchSite) ? secFetchSite[0] : secFetchSite;
+  return typeof val === 'string' && val.toLowerCase() === 'cross-site';
+}
+
+export function verifyBearerToken(
+  authHeader: string | undefined,
+  expectedToken: string
+): boolean {
+  if (!expectedToken) return false;
+  if (!authHeader || typeof authHeader !== 'string') return false;
+  const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+  if (!match) return false;
+  const provided = match[1].trim();
+  const a = Buffer.from(provided, 'utf-8');
+  const b = Buffer.from(expectedToken, 'utf-8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
 async function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
   let total = 0;
-  const maxBytes = 4 * 1024 * 1024;
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     total += buf.length;
-    if (total > maxBytes) {
-      throw new Error('Request payload too large');
+    if (total > MCP_MAX_BODY_BYTES) {
+      throw new Error('Request payload too large (max 1 MB)');
     }
     chunks.push(buf);
   }
@@ -65,22 +93,42 @@ export class CrystalMcpServer {
   private pending = new Map<string, PendingCall>();
   private getWindow: () => BrowserWindow | null;
   private port: number;
+  private enabled: boolean;
+  private requireToken: boolean;
+  private authToken: string;
+  private authorizeOpenPath?: CrystalMcpOptions['authorizeOpenPath'];
+  private onStatusChange?: CrystalMcpOptions['onStatusChange'];
   private status: McpServerStatus;
 
-  constructor(getWindow: () => BrowserWindow | null, port = resolveConfiguredPort()) {
+  constructor(getWindow: () => BrowserWindow | null, opts: CrystalMcpOptions = {}) {
     this.getWindow = getWindow;
-    this.port = port;
+    const envPort = process.env.CRYSTALMD_MCP_PORT;
+    this.port = sanitizeMcpPort(envPort ?? opts.port, DEFAULT_MCP_PORT);
+    this.enabled = Boolean(opts.enabled);
+    this.requireToken = Boolean(opts.requireToken);
+    this.authToken = opts.authToken || '';
+    this.authorizeOpenPath = opts.authorizeOpenPath;
+    this.onStatusChange = opts.onStatusChange;
     this.status = {
-      enabled: true,
+      enabled: this.enabled,
       running: false,
-      port,
+      port: this.port,
       url: null,
+      requireToken: this.requireToken,
       error: null,
+      requestCount: 0,
+      lastToolName: null,
+      lastRequestAt: null,
     };
   }
 
   getStatus(): McpServerStatus {
     return { ...this.status };
+  }
+
+  private setStatus(patch: Partial<McpServerStatus>): void {
+    this.status = { ...this.status, ...patch };
+    this.onStatusChange?.(this.getStatus());
   }
 
   handleRendererResponse(resp: McpResponseMessage): void {
@@ -100,6 +148,12 @@ export class CrystalMcpServer {
     if (!win || win.isDestroyed()) {
       return Promise.reject(new Error('CrystalMD window is not open'));
     }
+
+    this.setStatus({
+      requestCount: this.status.requestCount + 1,
+      lastToolName: tool,
+      lastRequestAt: new Date().toISOString(),
+    });
 
     const id = crypto.randomUUID();
     const message: McpRequestMessage = { id, tool, args };
@@ -124,7 +178,7 @@ export class CrystalMcpServer {
   private createProtocolServer(): McpServer {
     const mcp = new McpServer({
       name: 'crystalmd',
-      version: '1.0.9',
+      version: '1.0.10',
     });
 
     const formatToolResult = (data: unknown) => ({
@@ -210,14 +264,23 @@ export class CrystalMcpServer {
 
     mcp.tool(
       'open_and_focus',
-      '在 CrystalMD 中打开（或切换到）指定路径的 Markdown 文件，并可选跳转到某行或某个大纲标题。',
+      '在 CrystalMD 中打开（或切换到）已授权工作区或已打开目录内的指定 Markdown 文件，并可选跳转到某行或某个大纲标题。',
       {
-        filePath: z.string().describe('要打开的 Markdown 文件绝对路径'),
+        filePath: z.string().describe('要打开的 Markdown 文件绝对路径（需位于已授权工作区或已打开目录内）'),
         lineNumber: z.number().int().positive().optional().describe('可选：跳转到指定行号（1-based）'),
         headingIndex: z.number().int().nonnegative().optional().describe('可选：跳转到指定大纲标题索引（0-based）'),
       },
       async (args) => {
         try {
+          if (this.authorizeOpenPath) {
+            const auth = await this.authorizeOpenPath(args.filePath);
+            if (!auth.ok) {
+              return formatToolError(new Error(auth.error || '拒绝访问未授权路径'));
+            }
+            const nextArgs = auth.resolvedPath ? { ...args, filePath: auth.resolvedPath } : args;
+            const data = await this.callRenderer('open_and_focus', nextArgs);
+            return formatToolResult(data);
+          }
           const data = await this.callRenderer('open_and_focus', args);
           return formatToolResult(data);
         } catch (err) {
@@ -249,11 +312,63 @@ export class CrystalMcpServer {
     return mcp;
   }
 
+  async configure(opts: {
+    enabled: boolean;
+    port: number;
+    requireToken: boolean;
+    authToken?: string;
+  }): Promise<McpServerStatus> {
+    const nextPort = sanitizeMcpPort(opts.port, this.port);
+    const needRestart = this.server !== null && (!opts.enabled || nextPort !== this.port);
+
+    this.enabled = opts.enabled;
+    this.port = nextPort;
+    this.requireToken = opts.requireToken;
+    if (opts.authToken !== undefined) {
+      this.authToken = opts.authToken;
+    }
+
+    if (needRestart) {
+      await this.stop();
+    }
+
+    if (this.enabled) {
+      if (!this.server) {
+        await this.start();
+      } else {
+        this.setStatus({
+          enabled: true,
+          port: this.port,
+          requireToken: this.requireToken,
+          url: `http://127.0.0.1:${this.port}/mcp`,
+          error: null,
+        });
+      }
+    } else {
+      await this.stop();
+      this.setStatus({
+        enabled: false,
+        running: false,
+        port: this.port,
+        requireToken: this.requireToken,
+        url: null,
+        error: null,
+      });
+    }
+
+    return this.getStatus();
+  }
+
   async start(): Promise<void> {
-    if (this.server) return;
+    if (!this.enabled || this.server) return;
 
     const httpServer = http.createServer(async (req, res) => {
-      if (!isAllowedHostHeader(req.headers.host) || !isAllowedOriginHeader(req.headers.origin)) {
+      // Strictly block DNS rebinding, remote origins, and browser cross-site fetches
+      if (
+        !isAllowedHostHeader(req.headers.host) ||
+        !isAllowedOriginHeader(req.headers.origin) ||
+        isCrossSiteFetchHeader(req.headers['sec-fetch-site'])
+      ) {
         res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ error: 'Forbidden: local access only' }));
         return;
@@ -268,6 +383,7 @@ export class CrystalMcpServer {
             ok: true,
             app: 'CrystalMD',
             url: `http://127.0.0.1:${this.port}/mcp`,
+            requireToken: this.requireToken,
           })
         );
         return;
@@ -276,6 +392,21 @@ export class CrystalMcpServer {
       if (reqUrl.pathname !== '/mcp') {
         res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ error: 'Not Found' }));
+        return;
+      }
+
+      if (this.requireToken && !verifyBearerToken(req.headers.authorization, this.authToken)) {
+        res.writeHead(401, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'WWW-Authenticate': 'Bearer realm="CrystalMD MCP"',
+        });
+        res.end(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            error: { code: -32001, message: 'Unauthorized: missing or invalid Bearer token' },
+            id: null,
+          })
+        );
         return;
       }
 
@@ -307,14 +438,13 @@ export class CrystalMcpServer {
         await transport.handleRequest(req, res, body);
       } catch (err) {
         if (!res.headersSent) {
-          res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+          const msg = err instanceof Error ? err.message : 'Internal server error';
+          const status = msg.includes('too large') ? 413 : 500;
+          res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
           res.end(
             JSON.stringify({
               jsonrpc: '2.0',
-              error: {
-                code: -32603,
-                message: err instanceof Error ? err.message : 'Internal server error',
-              },
+              error: { code: -32603, message: msg },
               id: null,
             })
           );
@@ -324,26 +454,31 @@ export class CrystalMcpServer {
 
     await new Promise<void>((resolve) => {
       httpServer.once('error', (err: NodeJS.ErrnoException) => {
-        this.status = {
-          enabled: true,
+        this.setStatus({
+          enabled: this.enabled,
           running: false,
           port: this.port,
+          requireToken: this.requireToken,
           url: null,
-          error: err.message,
-        };
+          error:
+            err.code === 'EADDRINUSE'
+              ? `端口 ${this.port} 已被占用，请在设置中更换其他端口`
+              : err.message,
+        });
         console.warn(`[CrystalMD MCP] Failed to listen on 127.0.0.1:${this.port}: ${err.message}`);
         resolve();
       });
 
       httpServer.listen(this.port, '127.0.0.1', () => {
         this.server = httpServer;
-        this.status = {
+        this.setStatus({
           enabled: true,
           running: true,
           port: this.port,
+          requireToken: this.requireToken,
           url: `http://127.0.0.1:${this.port}/mcp`,
           error: null,
-        };
+        });
         console.log(`[CrystalMD MCP] Listening on http://127.0.0.1:${this.port}/mcp`);
         resolve();
       });
@@ -362,10 +497,9 @@ export class CrystalMcpServer {
     await new Promise<void>((resolve) => {
       closing.close(() => resolve());
     });
-    this.status = {
-      ...this.status,
+    this.setStatus({
       running: false,
       url: null,
-    };
+    });
   }
 }

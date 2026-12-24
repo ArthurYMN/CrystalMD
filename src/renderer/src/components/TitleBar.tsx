@@ -1,5 +1,18 @@
 import React from 'react';
-import { ArrowDownToLine, FileText, Info, Monitor, Moon, Plus, RefreshCw, Search, Sun, X } from 'lucide-react';
+import {
+  ArrowDownToLine,
+  BookOpen,
+  FileText,
+  Info,
+  Monitor,
+  Moon,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings,
+  Sun,
+  X,
+} from 'lucide-react';
 import type { ThemePreference, UpdateStatusState } from '../../../shared/types.js';
 import { formatShortcut } from '../utils/shortcuts.js';
 import { BrandMark } from './BrandLogo.js';
@@ -19,12 +32,15 @@ interface TitleBarProps {
   themePref: ThemePreference;
   inspectorOpen: boolean;
   updateState: UpdateStatusState | null;
+  mcpRunning: boolean;
   onSelectTab: (tabId: string) => void;
   onCloseTab: (tabId: string) => void;
   onNewNote: () => void;
   onOpenQuickOpen: () => void;
   onOpenQuickSearch: () => void;
   onOpenUpdates: () => void;
+  onOpenHelp: () => void;
+  onOpenSettings: () => void;
   onCycleTheme: () => void;
   onToggleInspector: () => void;
 }
@@ -36,12 +52,15 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   themePref,
   inspectorOpen,
   updateState,
+  mcpRunning,
   onSelectTab,
   onCloseTab,
   onNewNote,
   onOpenQuickOpen,
   onOpenQuickSearch,
   onOpenUpdates,
+  onOpenHelp,
+  onOpenSettings,
   onCycleTheme,
   onToggleInspector,
 }) => {
@@ -161,6 +180,38 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               className="lj-icon-btn h-7 w-7"
             >
               <ThemeIcon className="h-3.5 w-3.5" />
+            </button>
+          </FloatingTooltip>
+
+          <FloatingTooltip label="帮助手册" shortcut={isMac ? '⇧⌘/' : 'F1'} placement="bottom">
+            <button
+              type="button"
+              onClick={onOpenHelp}
+              aria-label="打开帮助手册"
+              className="lj-icon-btn h-7 w-7"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+            </button>
+          </FloatingTooltip>
+
+          <FloatingTooltip
+            label={mcpRunning ? '设置（MCP 服务运行中）' : '设置'}
+            shortcut={formatShortcut(isMac, 'Mod+,')}
+            placement="bottom"
+          >
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              aria-label="打开设置"
+              className="lj-icon-btn relative h-7 w-7"
+            >
+              <Settings className="h-3.5 w-3.5" />
+              {mcpRunning && (
+                <span
+                  className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-emerald-500 ring-1 ring-white"
+                  aria-hidden="true"
+                />
+              )}
             </button>
           </FloatingTooltip>
 

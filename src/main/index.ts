@@ -14,7 +14,7 @@ import {
 } from 'electron';
 import { installAppMenu } from './menu.js';
 import { CrystalMcpServer } from './mcpServer.js';
-import { StateStore } from './stateStore.js';
+import { generateMcpToken, StateStore } from './stateStore.js';
 import { CrystalUpdater } from './updater.js';
 import {
   createFolder,
@@ -33,7 +33,12 @@ import {
   WorkspaceWatcher,
   writeDocument,
 } from './workspace.js';
-import type { MenuAction, PersistedAppState, ThemePreference } from '../shared/types.js';
+import type {
+  McpConfigUpdateInput,
+  MenuAction,
+  PersistedAppState,
+  ThemePreference,
+} from '../shared/types.js';
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -66,6 +71,45 @@ function isAssetAuthorized(filePath: string): boolean {
     if (isPathInsideRoot(resolved, root)) return true;
   }
   return false;
+}
+
+async function authorizeMcpOpenPath(
+  filePath: string
+): Promise<{ ok: boolean; error?: string; resolvedPath?: string }> {
+  if (!filePath || typeof filePath !== 'string') {
+    return { ok: false, error: '缺少有效的 filePath 参数' };
+  }
+  const candidate = path.resolve(filePath);
+  if (!isMarkdownFilePath(candidate)) {
+    return { ok: false, error: '安全限制：MCP 仅允许打开 Markdown 文档（.md / .markdown / .mdown / .mkd / .mkdn）' };
+  }
+  let realTarget: string;
+  try {
+    realTarget = await fs.realpath(candidate);
+  } catch {
+    return { ok: false, error: `文件不存在或无法访问：${candidate}` };
+  }
+  if (!isMarkdownFilePath(realTarget)) {
+    return { ok: false, error: '安全限制：符号链接目标不是合法的 Markdown 文档' };
+  }
+  const st = await fs.stat(realTarget);
+  if (!st.isFile()) {
+    return { ok: false, error: '目标路径不是普通文件' };
+  }
+  for (const root of authorizedRoots) {
+    try {
+      const realRoot = await fs.realpath(root);
+      if (isPathInsideRoot(realTarget, realRoot)) {
+        return { ok: true, resolvedPath: realTarget };
+      }
+    } catch {
+      // ignore stale root
+    }
+  }
+  return {
+    ok: false,
+    error: '安全限制：目标文件不在当前已授权工作区或已打开文件目录内，请先在 CrystalMD 中打开该目录或文件。',
+  };
 }
 
 function authorizeFileDir(filePath: string): void {
@@ -408,6 +452,30 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('mcp:get-status', () => mcpServer.getStatus());
+  ipcMain.handle('mcp:apply-config', async (_event, config: McpConfigUpdateInput) => {
+    const saved = await stateStore.update({
+      mcpEnabled: Boolean(config.enabled),
+      mcpPort: config.port,
+      mcpRequireToken: Boolean(config.requireToken),
+    });
+    return mcpServer.configure({
+      enabled: saved.mcpEnabled,
+      port: saved.mcpPort,
+      requireToken: saved.mcpRequireToken,
+      authToken: saved.mcpAuthToken,
+    });
+  });
+  ipcMain.handle('mcp:regenerate-token', async () => {
+    const nextToken = generateMcpToken();
+    const saved = await stateStore.update({ mcpAuthToken: nextToken });
+    const status = await mcpServer.configure({
+      enabled: saved.mcpEnabled,
+      port: saved.mcpPort,
+      requireToken: saved.mcpRequireToken,
+      authToken: saved.mcpAuthToken,
+    });
+    return { token: saved.mcpAuthToken, status };
+  });
   ipcMain.on('mcp:response', (_event, resp) => {
     mcpServer.handleRendererResponse(resp);
   });
@@ -428,7 +496,19 @@ app.whenReady().then(async () => {
     mainWindow?.webContents.send('fs:event', event);
   });
 
-  mcpServer = new CrystalMcpServer(() => mainWindow);
+  const initialState = stateStore.getPublicState();
+  mcpServer = new CrystalMcpServer(() => mainWindow, {
+    enabled: initialState.mcpEnabled,
+    port: initialState.mcpPort,
+    requireToken: initialState.mcpRequireToken,
+    authToken: initialState.mcpAuthToken,
+    authorizeOpenPath: authorizeMcpOpenPath,
+    onStatusChange: (status) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('mcp:status', status);
+      }
+    },
+  });
 
   protocol.handle('crystal-asset', async (request) => {
     try {

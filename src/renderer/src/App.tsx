@@ -7,6 +7,7 @@ import type {
   EditorViewMode,
   LocalDoc,
   LocalFolder,
+  McpServerStatus,
   MenuAction,
   PersistedAppState,
   ThemePreference,
@@ -28,6 +29,8 @@ import {
 } from './components/PanelToggleIconButton.js';
 import { QuickOpenModal } from './components/QuickOpenModal.js';
 import { QuickSearchModal } from './components/QuickSearchModal.js';
+import { HelpModal, type HelpSectionId } from './components/HelpModal.js';
+import { SettingsModal, type SettingsTab } from './components/SettingsModal.js';
 import { TitleBar } from './components/TitleBar.js';
 import { UpdateModal } from './components/UpdateModal.js';
 import { WelcomeView } from './components/WelcomeView.js';
@@ -123,13 +126,23 @@ export const App: React.FC = () => {
   const modeRef = useRef<EditorViewMode>(mode);
   modeRef.current = mode;
 
-  const [appVersion, setAppVersion] = useState('1.0.9');
+  const [appVersion, setAppVersion] = useState('1.0.10');
   const [customUpdateServerUrl, setCustomUpdateServerUrl] = useState('');
   const [autoCheckUpdates, setAutoCheckUpdates] = useState(true);
   const [customUpdatePublicKey, setCustomUpdatePublicKey] = useState('');
   const [updateState, setUpdateState] = useState<UpdateStatusState | null>(null);
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
-  const [updateModalTab, setUpdateModalTab] = useState<'status' | 'settings'>('status');
+
+  const [mcpStatus, setMcpStatus] = useState<McpServerStatus | null>(null);
+  const [mcpEnabled, setMcpEnabled] = useState(false);
+  const [mcpPort, setMcpPort] = useState(47821);
+  const [mcpRequireToken, setMcpRequireToken] = useState(false);
+  const [mcpAuthToken, setMcpAuthToken] = useState('');
+
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [settingsModalTab, setSettingsModalTab] = useState<SettingsTab>('general');
+  const [helpModalOpen, setHelpModalOpen] = useState(false);
+  const [helpModalSection, setHelpModalSection] = useState<HelpSectionId>('quickstart');
 
   const [treeWidth, setTreeWidth] = useState<number>(() => {
     try {
@@ -414,15 +427,21 @@ export const App: React.FC = () => {
       setCustomUpdateServerUrl(state.customUpdateServerUrl ?? '');
       setAutoCheckUpdates(state.autoCheckUpdates ?? true);
       setCustomUpdatePublicKey(state.customUpdatePublicKey ?? '');
+      setMcpEnabled(state.mcpEnabled ?? false);
+      setMcpPort(state.mcpPort ?? 47821);
+      setMcpRequireToken(state.mcpRequireToken ?? false);
+      setMcpAuthToken(state.mcpAuthToken ?? '');
       setIsDark(resolveDarkState(getStoredThemePreference()));
 
-      const [ver, upState] = await Promise.all([
+      const [ver, upState, initialMcpStatus] = await Promise.all([
         window.crystalAPI.getAppVersion(),
         window.crystalAPI.getUpdateState(),
+        window.crystalAPI.getMcpStatus(),
       ]);
       if (!cancelled) {
         setAppVersion(ver);
         setUpdateState(upState);
+        setMcpStatus(initialMcpStatus);
       }
 
       const pendingOpens = await window.crystalAPI.consumePendingOpens();
@@ -466,9 +485,15 @@ export const App: React.FC = () => {
     return window.crystalAPI.onUpdateStatus((next) => {
       setUpdateState(next);
       if (next.status === 'available' && next.manifest?.mandatory) {
-        setUpdateModalTab('status');
         setUpdateModalOpen(true);
       }
+    });
+  }, []);
+
+  // Listen for MCP server status events
+  useEffect(() => {
+    return window.crystalAPI.onMcpStatus((next) => {
+      setMcpStatus(next);
     });
   }, []);
 
@@ -977,13 +1002,24 @@ export const App: React.FC = () => {
           commitEditorZoom(DEFAULT_EDITOR_ZOOM);
           break;
         case 'check-updates':
-          setUpdateModalTab('status');
           setUpdateModalOpen(true);
           void window.crystalAPI.checkForUpdates({ manual: true });
           break;
         case 'update-settings':
-          setUpdateModalTab('settings');
-          setUpdateModalOpen(true);
+          setSettingsModalTab('updates');
+          setSettingsModalOpen(true);
+          break;
+        case 'open-settings':
+          setSettingsModalTab('general');
+          setSettingsModalOpen(true);
+          break;
+        case 'open-mcp-settings':
+          setSettingsModalTab('mcp');
+          setSettingsModalOpen(true);
+          break;
+        case 'open-help':
+          setHelpModalSection('quickstart');
+          setHelpModalOpen(true);
           break;
       }
     },
@@ -1380,7 +1416,12 @@ export const App: React.FC = () => {
               return;
             }
             await saveTabToDisk(currentActive, false);
-            replyOk({ ok: true, action, filePath: currentActive.filePath });
+            replyOk({
+              ok: true,
+              action,
+              filePath: currentActive.filePath,
+              pendingUserReview: Boolean(agentReview),
+            });
             return;
           }
           if (action === 'set_mode') {
@@ -1428,6 +1469,7 @@ export const App: React.FC = () => {
         themePref={themePref}
         inspectorOpen={inspectorOpen}
         updateState={updateState}
+        mcpRunning={Boolean(mcpStatus?.running)}
         onSelectTab={(id) => void handleSelectTab(id)}
         onCloseTab={(id) => void handleCloseTab(id)}
         onNewNote={() => void handleNewNote()}
@@ -1441,8 +1483,15 @@ export const App: React.FC = () => {
           setQuickSearchOpen(true);
         }}
         onOpenUpdates={() => {
-          setUpdateModalTab('status');
           setUpdateModalOpen(true);
+        }}
+        onOpenHelp={() => {
+          setHelpModalSection('quickstart');
+          setHelpModalOpen(true);
+        }}
+        onOpenSettings={() => {
+          setSettingsModalTab('general');
+          setSettingsModalOpen(true);
         }}
         onCycleTheme={cycleTheme}
         onToggleInspector={() => setInspectorOpen((v) => !v)}
@@ -1781,12 +1830,9 @@ export const App: React.FC = () => {
       {/* Software Update Modal */}
       <UpdateModal
         open={updateModalOpen}
-        initialTab={updateModalTab}
         updateState={updateState}
         appVersion={appVersion}
         customServerUrl={customUpdateServerUrl}
-        autoCheckUpdates={autoCheckUpdates}
-        customPublicKey={customUpdatePublicKey}
         onClose={() => setUpdateModalOpen(false)}
         onCheckUpdates={async () => {
           await window.crystalAPI.checkForUpdates({ manual: true });
@@ -1796,11 +1842,103 @@ export const App: React.FC = () => {
         }}
         onInstallUpdate={() => window.crystalAPI.installDownloadedUpdate()}
         onSkipVersion={(ver) => window.crystalAPI.skipUpdateVersion(ver)}
-        onSaveSettings={async (patch) => {
+        onOpenUpdateSettings={() => {
+          setSettingsModalTab('updates');
+          setSettingsModalOpen(true);
+        }}
+      />
+
+      {/* Unified Settings Modal */}
+      <SettingsModal
+        open={settingsModalOpen}
+        initialTab={settingsModalTab}
+        themePref={themePref}
+        defaultMode={mode}
+        autoSave={autoSave}
+        showLineNumbers={showLineNumbers}
+        editorZoom={editorZoom}
+        recentWorkspacesCount={recentWorkspaces.length}
+        recentFilesCount={recentFiles.length}
+        mcpStatus={mcpStatus}
+        mcpEnabled={mcpEnabled}
+        mcpPort={mcpPort}
+        mcpRequireToken={mcpRequireToken}
+        mcpAuthToken={mcpAuthToken}
+        appVersion={appVersion}
+        updateState={updateState}
+        customServerUrl={customUpdateServerUrl}
+        autoCheckUpdates={autoCheckUpdates}
+        customPublicKey={customUpdatePublicKey}
+        onClose={() => setSettingsModalOpen(false)}
+        onChangeTheme={(pref) => {
+          setThemePref(pref);
+          setIsDark(applyThemePreference(pref));
+          void window.crystalAPI.setThemeSource(pref);
+        }}
+        onSaveGeneralSettings={async (patch) => {
+          const saved = await window.crystalAPI.saveState(patch);
+          if (patch.defaultMode !== undefined) {
+            setMode(saved.defaultMode);
+          }
+          if (patch.autoSave !== undefined) {
+            setAutoSave(saved.autoSave);
+          }
+          if (patch.showLineNumbers !== undefined) {
+            setShowLineNumbers(saved.showLineNumbers);
+          }
+          if (patch.editorZoom !== undefined) {
+            commitEditorZoom(saved.editorZoom);
+          }
+        }}
+        onClearRecentWorkspaces={async () => {
+          const saved = await window.crystalAPI.clearRecentWorkspaces();
+          setRecentWorkspaces(saved.recentWorkspaces);
+        }}
+        onClearRecentFiles={async () => {
+          const saved = await window.crystalAPI.clearRecentFiles();
+          setRecentFiles(saved.recentFiles);
+        }}
+        onApplyMcpConfig={async (config) => {
+          const status = await window.crystalAPI.applyMcpConfig(config);
+          setMcpEnabled(config.enabled);
+          setMcpPort(status.port);
+          setMcpRequireToken(config.requireToken);
+          setMcpStatus(status);
+          return status;
+        }}
+        onRegenerateMcpToken={async () => {
+          const res = await window.crystalAPI.regenerateMcpToken();
+          setMcpAuthToken(res.token);
+          setMcpStatus(res.status);
+          return res;
+        }}
+        onSaveUpdateSettings={async (patch) => {
           const saved = await window.crystalAPI.saveState(patch);
           setCustomUpdateServerUrl(saved.customUpdateServerUrl);
           setAutoCheckUpdates(saved.autoCheckUpdates);
           setCustomUpdatePublicKey(saved.customUpdatePublicKey);
+        }}
+        onCheckUpdatesNow={async () => {
+          setUpdateModalOpen(true);
+          await window.crystalAPI.checkForUpdates({ manual: true });
+        }}
+        onOpenHelpSection={(section) => {
+          setHelpModalSection(section);
+          setHelpModalOpen(true);
+        }}
+      />
+
+      {/* Built-in Local Help Manual Modal */}
+      <HelpModal
+        open={helpModalOpen}
+        initialSection={helpModalSection}
+        isMac={isMac}
+        mcpPort={mcpStatus?.port ?? mcpPort}
+        mcpRunning={Boolean(mcpStatus?.running)}
+        onClose={() => setHelpModalOpen(false)}
+        onOpenSettings={(nextTab) => {
+          setSettingsModalTab(nextTab);
+          setSettingsModalOpen(true);
         }}
       />
 

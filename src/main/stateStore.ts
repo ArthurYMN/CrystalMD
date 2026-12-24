@@ -1,7 +1,20 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import type { PersistedAppState } from '../shared/types.js';
+
+export const DEFAULT_MCP_PORT = 47821;
+
+export function generateMcpToken(): string {
+  return crypto.randomBytes(24).toString('base64url');
+}
+
+export function sanitizeMcpPort(input: unknown, fallback = DEFAULT_MCP_PORT): number {
+  const num = Number(input);
+  if (Number.isInteger(num) && num >= 1024 && num <= 65535) return num;
+  return fallback;
+}
 
 export interface WindowBounds {
   width: number;
@@ -43,6 +56,10 @@ const DEFAULT_STATE: StoredSchema = {
   autoCheckUpdates: true,
   skippedUpdateVersion: null,
   customUpdatePublicKey: '',
+  mcpEnabled: false,
+  mcpPort: DEFAULT_MCP_PORT,
+  mcpRequireToken: false,
+  mcpAuthToken: '',
 };
 
 export class StateStore {
@@ -93,8 +110,16 @@ export class StateStore {
           : null;
       this.state.customUpdatePublicKey =
         typeof parsed.customUpdatePublicKey === 'string' ? parsed.customUpdatePublicKey : '';
+      this.state.mcpEnabled = typeof parsed.mcpEnabled === 'boolean' ? parsed.mcpEnabled : false;
+      this.state.mcpPort = sanitizeMcpPort(parsed.mcpPort, DEFAULT_MCP_PORT);
+      this.state.mcpRequireToken =
+        typeof parsed.mcpRequireToken === 'boolean' ? parsed.mcpRequireToken : false;
+      this.state.mcpAuthToken =
+        typeof parsed.mcpAuthToken === 'string' && parsed.mcpAuthToken.trim().length >= 16
+          ? parsed.mcpAuthToken.trim()
+          : generateMcpToken();
     } catch {
-      this.state = { ...DEFAULT_STATE };
+      this.state = { ...DEFAULT_STATE, mcpAuthToken: generateMcpToken() };
     }
     return this.getPublicState();
   }
@@ -127,6 +152,12 @@ export class StateStore {
         patch.customUpdateServerUrl !== undefined
           ? sanitizeCustomServerUrl(patch.customUpdateServerUrl)
           : this.state.customUpdateServerUrl,
+      mcpPort:
+        patch.mcpPort !== undefined ? sanitizeMcpPort(patch.mcpPort, this.state.mcpPort) : this.state.mcpPort,
+      mcpAuthToken:
+        typeof patch.mcpAuthToken === 'string' && patch.mcpAuthToken.trim().length >= 16
+          ? patch.mcpAuthToken.trim()
+          : this.state.mcpAuthToken || generateMcpToken(),
     };
     await this.flush();
     return this.getPublicState();

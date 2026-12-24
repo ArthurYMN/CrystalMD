@@ -13,12 +13,26 @@ export function installAppMenu(sendAction: (action: MenuAction) => void): void {
             submenu: [
               { role: 'about' as const, label: '关于 CrystalMD' },
               {
+                label: '设置...',
+                accelerator: 'CmdOrCtrl+,',
+                click: () => sendAction('open-settings'),
+              },
+              {
+                label: 'MCP 与 Agent 接入...',
+                click: () => sendAction('open-mcp-settings'),
+              },
+              {
                 label: '检查更新...',
                 click: () => sendAction('check-updates'),
               },
               {
                 label: '更新设置...',
                 click: () => sendAction('update-settings'),
+              },
+              {
+                label: '使用帮助手册...',
+                accelerator: 'F1',
+                click: () => sendAction('open-help'),
               },
               { type: 'separator' as const },
               {
@@ -201,23 +215,35 @@ export function installAppMenu(sendAction: (action: MenuAction) => void): void {
           : [{ role: 'close' as const, label: '关闭窗口' }]),
       ],
     },
-    ...(!isMac
-      ? [
-          {
-            label: '帮助',
-            submenu: [
-              {
-                label: '检查更新...',
-                click: () => sendAction('check-updates'),
-              },
-              {
-                label: '更新设置...',
-                click: () => sendAction('update-settings'),
-              },
-            ],
-          },
-        ]
-      : []),
+    {
+      label: '帮助',
+      submenu: [
+        {
+          label: '使用帮助手册...',
+          accelerator: isMac ? 'CmdOrCtrl+Shift+/' : 'F1',
+          click: () => sendAction('open-help'),
+        },
+        { type: 'separator' as const },
+        {
+          label: '设置...',
+          accelerator: 'CmdOrCtrl+,',
+          click: () => sendAction('open-settings'),
+        },
+        {
+          label: 'MCP 与 Agent 接入...',
+          click: () => sendAction('open-mcp-settings'),
+        },
+        { type: 'separator' as const },
+        {
+          label: '检查更新...',
+          click: () => sendAction('check-updates'),
+        },
+        {
+          label: '更新设置...',
+          click: () => sendAction('update-settings'),
+        },
+      ],
+    },
   ];
 
   const menu = Menu.buildFromTemplate(template);

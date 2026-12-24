@@ -78,6 +78,10 @@ export interface PersistedAppState {
   autoCheckUpdates: boolean;
   skippedUpdateVersion: string | null;
   customUpdatePublicKey: string;
+  mcpEnabled: boolean;
+  mcpPort: number;
+  mcpRequireToken: boolean;
+  mcpAuthToken: string;
 }
 
 export interface UpdateAssetInfo {
@@ -158,7 +162,10 @@ export type MenuAction =
   | 'zoom-out'
   | 'zoom-reset'
   | 'check-updates'
-  | 'update-settings';
+  | 'update-settings'
+  | 'open-settings'
+  | 'open-mcp-settings'
+  | 'open-help';
 
 export type ExternalFileChangeEvent =
   | { type: 'tree-changed' }
@@ -197,7 +204,17 @@ export interface McpServerStatus {
   running: boolean;
   port: number;
   url: string | null;
+  requireToken: boolean;
   error: string | null;
+  requestCount: number;
+  lastToolName: McpToolName | null;
+  lastRequestAt: string | null;
+}
+
+export interface McpConfigUpdateInput {
+  enabled: boolean;
+  port: number;
+  requireToken: boolean;
 }
 
 export interface EditorSelectionSnapshot {
@@ -300,7 +317,10 @@ export interface CrystalAPI {
 
   // MCP local server bridge
   getMcpStatus: () => Promise<McpServerStatus>;
+  applyMcpConfig: (config: McpConfigUpdateInput) => Promise<McpServerStatus>;
+  regenerateMcpToken: () => Promise<{ token: string; status: McpServerStatus }>;
   onMcpRequest: (callback: (req: McpRequestMessage) => void) => () => void;
+  onMcpStatus: (callback: (status: McpServerStatus) => void) => () => void;
   sendMcpResponse: (resp: McpResponseMessage) => void;
 
   // Main -> Renderer push events
