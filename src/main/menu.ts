@@ -1,9 +1,14 @@
 import { app, Menu, type MenuItemConstructorOptions } from 'electron';
+import { getMenuStrings, type AppLocale } from '../shared/i18n.js';
 import type { MenuAction } from '../shared/types.js';
 
-export function installAppMenu(sendAction: (action: MenuAction) => void): void {
+export function installAppMenu(
+  sendAction: (action: MenuAction) => void,
+  locale: AppLocale = 'zh-CN'
+): void {
   const isMac = process.platform === 'darwin';
   const isDev = !app.isPackaged;
+  const s = getMenuStrings(locale);
 
   const template: MenuItemConstructorOptions[] = [
     ...(isMac
@@ -11,235 +16,235 @@ export function installAppMenu(sendAction: (action: MenuAction) => void): void {
           {
             label: app.name,
             submenu: [
-              { role: 'about' as const, label: '关于 CrystalMD' },
+              { role: 'about' as const, label: s.about },
               {
-                label: '设置...',
+                label: s.settings,
                 accelerator: 'CmdOrCtrl+,',
                 click: () => sendAction('open-settings'),
               },
               {
-                label: 'MCP 与 Agent 接入...',
+                label: s.mcpSettings,
                 click: () => sendAction('open-mcp-settings'),
               },
               {
-                label: '检查更新...',
+                label: s.checkUpdates,
                 click: () => sendAction('check-updates'),
               },
               {
-                label: '更新设置...',
+                label: s.updateSettings,
                 click: () => sendAction('update-settings'),
               },
               {
-                label: '使用帮助手册...',
+                label: s.helpManual,
                 accelerator: 'F1',
                 click: () => sendAction('open-help'),
               },
               { type: 'separator' as const },
               {
-                label: '切换主题 (系统 / 浅色 / 深色)',
+                label: s.toggleTheme,
                 click: () => sendAction('toggle-theme'),
               },
               { type: 'separator' as const },
               { role: 'services' as const },
               { type: 'separator' as const },
-              { role: 'hide' as const, label: '隐藏 CrystalMD' },
-              { role: 'hideOthers' as const, label: '隐藏其他' },
-              { role: 'unhide' as const, label: '全部显示' },
+              { role: 'hide' as const, label: s.hide },
+              { role: 'hideOthers' as const, label: s.hideOthers },
+              { role: 'unhide' as const, label: s.unhide },
               { type: 'separator' as const },
-              { role: 'quit' as const, label: '退出 CrystalMD' },
+              { role: 'quit' as const, label: s.quit },
             ],
           },
         ]
       : []),
     {
-      label: '文件',
+      label: s.file,
       submenu: [
         {
-          label: '新建笔记',
+          label: s.newNote,
           accelerator: 'CmdOrCtrl+N',
           click: () => sendAction('new-note'),
         },
         {
-          label: '打开 Markdown 文件...',
+          label: s.openFile,
           accelerator: 'CmdOrCtrl+O',
           click: () => sendAction('open-file'),
         },
         {
-          label: '打开文件夹工作区...',
+          label: s.openFolder,
           accelerator: 'CmdOrCtrl+Shift+O',
           click: () => sendAction('open-folder'),
         },
         { type: 'separator' },
         {
-          label: '保存',
+          label: s.save,
           accelerator: 'CmdOrCtrl+S',
           click: () => sendAction('save'),
         },
         {
-          label: '另存为...',
+          label: s.saveAs,
           accelerator: 'CmdOrCtrl+Shift+S',
           click: () => sendAction('save-as'),
         },
         { type: 'separator' },
         {
-          label: '导出为 HTML...',
+          label: s.exportHtml,
           click: () => sendAction('export-html'),
         },
         {
-          label: '导出为 PDF...',
+          label: s.exportPdf,
           click: () => sendAction('export-pdf'),
         },
         { type: 'separator' },
         {
-          label: '关闭当前标签页',
+          label: s.closeTab,
           accelerator: 'CmdOrCtrl+W',
           click: () => sendAction('close-tab'),
         },
-        ...(isMac ? [] : [{ type: 'separator' as const }, { role: 'quit' as const, label: '退出' }]),
+        ...(isMac ? [] : [{ type: 'separator' as const }, { role: 'quit' as const, label: s.quit }]),
       ],
     },
     {
-      label: '编辑',
+      label: s.edit,
       submenu: [
         {
-          label: '撤销',
+          label: s.undo,
           accelerator: 'CmdOrCtrl+Z',
           click: () => sendAction('undo'),
         },
         {
-          label: '重做',
+          label: s.redo,
           accelerator: 'CmdOrCtrl+Shift+Z',
           click: () => sendAction('redo'),
         },
         { type: 'separator' },
-        { role: 'cut', label: '剪切' },
-        { role: 'copy', label: '复制' },
-        { role: 'paste', label: '粘贴' },
-        { role: 'pasteAndMatchStyle', label: '粘贴并匹配样式' },
-        { role: 'selectAll', label: '全选' },
+        { role: 'cut', label: s.cut },
+        { role: 'copy', label: s.copy },
+        { role: 'paste', label: s.paste },
+        { role: 'pasteAndMatchStyle', label: s.pasteMatch },
+        { role: 'selectAll', label: s.selectAll },
         { type: 'separator' },
         {
-          label: '转到文件 (Quick Open)...',
+          label: s.quickOpen,
           accelerator: 'CmdOrCtrl+P',
           click: () => sendAction('quick-open'),
         },
         {
-          label: '快速查找笔记...',
+          label: s.quickSearch,
           accelerator: 'CmdOrCtrl+K',
           click: () => sendAction('quick-search'),
         },
       ],
     },
     {
-      label: '视图',
+      label: s.view,
       submenu: [
         {
-          label: '所见即所得模式',
+          label: s.modeWysiwyg,
           accelerator: 'CmdOrCtrl+1',
           click: () => sendAction('mode-wysiwyg'),
         },
         {
-          label: '分屏编辑模式',
+          label: s.modeSplit,
           accelerator: 'CmdOrCtrl+2',
           click: () => sendAction('mode-split'),
         },
         {
-          label: '只读预览模式',
+          label: s.modePreview,
           accelerator: 'CmdOrCtrl+3',
           click: () => sendAction('mode-preview'),
         },
         { type: 'separator' },
         {
-          label: '展开 / 收起目录树',
+          label: s.toggleTree,
           accelerator: 'CmdOrCtrl+\\',
           click: () => sendAction('toggle-tree'),
         },
         {
-          label: '展开 / 收起文档大纲',
+          label: s.toggleOutline,
           accelerator: 'CmdOrCtrl+Shift+\\',
           click: () => sendAction('toggle-outline'),
         },
         {
-          label: '展开 / 收起关联面板',
+          label: s.toggleInspector,
           accelerator: 'CmdOrCtrl+Shift+I',
           click: () => sendAction('toggle-inspector'),
         },
         {
-          label: '切换全屏专注模式',
+          label: s.toggleFullscreen,
           accelerator: 'CmdOrCtrl+Shift+F',
           click: () => sendAction('toggle-fullscreen'),
         },
         {
-          label: '显示 / 隐藏行号',
+          label: s.toggleLineNumbers,
           accelerator: 'CmdOrCtrl+Shift+L',
           click: () => sendAction('toggle-line-numbers'),
         },
         { type: 'separator' },
         {
-          label: '切换主题外观',
+          label: s.toggleTheme,
           click: () => sendAction('toggle-theme'),
         },
         ...(isDev
           ? [
               { type: 'separator' as const },
-              { role: 'reload' as const, label: '重新加载' },
-              { role: 'forceReload' as const, label: '强制重新加载' },
-              { role: 'toggleDevTools' as const, label: '开发者工具' },
+              { role: 'reload' as const, label: s.reload },
+              { role: 'forceReload' as const, label: s.forceReload },
+              { role: 'toggleDevTools' as const, label: s.devTools },
             ]
           : []),
         { type: 'separator' },
         {
-          label: '实际大小 (100%)',
+          label: s.zoomReset,
           accelerator: 'CmdOrCtrl+0',
           click: () => sendAction('zoom-reset'),
         },
         {
-          label: '放大预览',
+          label: s.zoomIn,
           accelerator: 'CmdOrCtrl+=',
           click: () => sendAction('zoom-in'),
         },
         {
-          label: '缩小预览',
+          label: s.zoomOut,
           accelerator: 'CmdOrCtrl+-',
           click: () => sendAction('zoom-out'),
         },
       ],
     },
     {
-      label: '窗口',
+      label: s.window,
       submenu: [
-        { role: 'minimize', label: '最小化' },
-        { role: 'zoom', label: '缩放' },
+        { role: 'minimize', label: s.minimize },
+        { role: 'zoom', label: s.zoom },
         ...(isMac
-          ? [{ type: 'separator' as const }, { role: 'front' as const, label: '前置全部窗口' }]
-          : [{ role: 'close' as const, label: '关闭窗口' }]),
+          ? [{ type: 'separator' as const }, { role: 'front' as const, label: s.front }]
+          : [{ role: 'close' as const, label: s.closeWindow }]),
       ],
     },
     {
-      label: '帮助',
+      label: s.help,
       submenu: [
         {
-          label: '使用帮助手册...',
+          label: s.helpManual,
           accelerator: isMac ? 'CmdOrCtrl+Shift+/' : 'F1',
           click: () => sendAction('open-help'),
         },
         { type: 'separator' as const },
         {
-          label: '设置...',
+          label: s.settings,
           accelerator: 'CmdOrCtrl+,',
           click: () => sendAction('open-settings'),
         },
         {
-          label: 'MCP 与 Agent 接入...',
+          label: s.mcpSettings,
           click: () => sendAction('open-mcp-settings'),
         },
         { type: 'separator' as const },
         {
-          label: '检查更新...',
+          label: s.checkUpdates,
           click: () => sendAction('check-updates'),
         },
         {
-          label: '更新设置...',
+          label: s.updateSettings,
           click: () => sendAction('update-settings'),
         },
       ],

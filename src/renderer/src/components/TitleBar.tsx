@@ -13,6 +13,7 @@ import {
   Sun,
   X,
 } from 'lucide-react';
+import { UI_COPY, type AppLocale } from '../../../shared/i18n.js';
 import type { ThemePreference, UpdateStatusState } from '../../../shared/types.js';
 import { formatShortcut } from '../utils/shortcuts.js';
 import { BrandMark } from './BrandLogo.js';
@@ -27,6 +28,7 @@ export interface TitleBarTab {
 
 interface TitleBarProps {
   isMac: boolean;
+  locale: AppLocale;
   tabs: TitleBarTab[];
   activeTabId: string | null;
   themePref: ThemePreference;
@@ -47,6 +49,7 @@ interface TitleBarProps {
 
 export const TitleBar: React.FC<TitleBarProps> = ({
   isMac,
+  locale,
   tabs,
   activeTabId,
   themePref,
@@ -64,15 +67,16 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   onCycleTheme,
   onToggleInspector,
 }) => {
-  const activeTab = tabs.find((t) => t.tabId === activeTabId) ?? null;
+  const t = UI_COPY[locale].titleBar;
+  const activeTab = tabs.find((tab) => tab.tabId === activeTabId) ?? null;
 
   const ThemeIcon = themePref === 'dark' ? Moon : themePref === 'light' ? Sun : Monitor;
   const themeLabel =
     themePref === 'dark'
-      ? '外观：深色（点击切换）'
+      ? t.themeDark
       : themePref === 'light'
-        ? '外观：浅色（点击切换）'
-        : '外观：跟随系统（点击切换）';
+        ? t.themeLight
+        : t.themeSystem;
 
   return (
     <div className="shrink-0">
@@ -102,30 +106,30 @@ export const TitleBar: React.FC<TitleBarProps> = ({
 
         {/* Right: Minimal Monochrome Controls */}
         <div className="crystal-no-drag relative z-10 flex shrink-0 items-center gap-1">
-          <FloatingTooltip label="转到文件 (Quick Open)" shortcut={formatShortcut(isMac, 'Mod+P')} placement="bottom">
+          <FloatingTooltip label={t.quickOpenTip} shortcut={formatShortcut(isMac, 'Mod+P')} placement="bottom">
             <button
               type="button"
               onClick={onOpenQuickOpen}
-              aria-label="转到文件"
+              aria-label={t.quickOpen}
               className="inline-flex items-center gap-1.5 rounded-md border border-gray-200 bg-gray-50 px-2 py-1 text-[11px] text-gray-600 hover:bg-gray-100 hover:text-gray-900"
             >
               <FileText className="h-3 w-3 text-gray-500" />
-              <span className="hidden sm:inline">转到文件</span>
+              <span className="hidden sm:inline">{t.quickOpen}</span>
               <kbd className="rounded border border-gray-200 bg-white px-1 text-[10px] text-gray-400">
                 {formatShortcut(isMac, 'Mod+P')}
               </kbd>
             </button>
           </FloatingTooltip>
 
-          <FloatingTooltip label="快速查找笔记" shortcut={formatShortcut(isMac, 'Mod+K')} placement="bottom">
+          <FloatingTooltip label={t.searchTip} shortcut={formatShortcut(isMac, 'Mod+K')} placement="bottom">
             <button
               type="button"
               onClick={onOpenQuickSearch}
-              aria-label="快速查找笔记"
+              aria-label={t.searchTip}
               className="inline-flex items-center gap-1.5 rounded-md border border-gray-200 bg-gray-50 px-2 py-1 text-[11px] text-gray-600 hover:bg-gray-100 hover:text-gray-900"
             >
               <Search className="h-3 w-3 text-gray-500" />
-              <span className="hidden sm:inline">查找</span>
+              <span className="hidden sm:inline">{t.search}</span>
               <kbd className="rounded border border-gray-200 bg-white px-1 text-[10px] text-gray-400">
                 {formatShortcut(isMac, 'Mod+K')}
               </kbd>
@@ -136,23 +140,23 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             <FloatingTooltip
               label={
                 updateState.status === 'downloaded'
-                  ? `v${updateState.manifest?.version ?? ''} 已就绪，点击安装并重启`
+                  ? `v${updateState.manifest?.version ?? ''} ${t.updateReady}`
                   : updateState.status === 'downloading'
-                    ? `正在下载更新 (${updateState.downloadProgress?.percent ?? 0}%)`
-                    : `发现新版本 v${updateState.manifest?.version ?? ''}`
+                    ? `${updateState.downloadProgress?.percent ?? 0}%`
+                    : `v${updateState.manifest?.version ?? ''}`
               }
               placement="bottom"
             >
               <button
                 type="button"
                 onClick={onOpenUpdates}
-                aria-label="软件更新状态"
+                aria-label={t.updateStatusAria}
                 className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] font-medium text-blue-700 hover:bg-blue-100"
               >
                 <ArrowDownToLine className={`h-3 w-3 ${updateState.status === 'downloading' ? 'animate-pulse' : ''}`} />
                 <span>
                   {updateState.status === 'downloaded'
-                    ? '重启更新'
+                    ? t.updateReady
                     : updateState.status === 'downloading'
                       ? `${updateState.downloadProgress?.percent ?? 0}%`
                       : `v${updateState.manifest?.version ?? ''}`}
@@ -160,11 +164,11 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               </button>
             </FloatingTooltip>
           ) : (
-            <FloatingTooltip label="检查软件更新" placement="bottom">
+            <FloatingTooltip label={t.updateCheckTip} placement="bottom">
               <button
                 type="button"
                 onClick={onOpenUpdates}
-                aria-label="检查软件更新"
+                aria-label={t.updateCheckTip}
                 className="lj-icon-btn h-7 w-7"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${updateState?.status === 'checking' ? 'animate-spin' : ''}`} />
@@ -183,11 +187,11 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             </button>
           </FloatingTooltip>
 
-          <FloatingTooltip label="帮助手册" shortcut={isMac ? '⇧⌘/' : 'F1'} placement="bottom">
+          <FloatingTooltip label={t.helpTip} shortcut={isMac ? '⇧⌘/' : 'F1'} placement="bottom">
             <button
               type="button"
               onClick={onOpenHelp}
-              aria-label="打开帮助手册"
+              aria-label={t.helpTip}
               className="lj-icon-btn h-7 w-7"
             >
               <BookOpen className="h-3.5 w-3.5" />
@@ -195,14 +199,14 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           </FloatingTooltip>
 
           <FloatingTooltip
-            label={mcpRunning ? '设置（MCP 服务运行中）' : '设置'}
+            label={mcpRunning ? t.settingsTipMcp : t.settingsTip}
             shortcut={formatShortcut(isMac, 'Mod+,')}
             placement="bottom"
           >
             <button
               type="button"
               onClick={onOpenSettings}
-              aria-label="打开设置"
+              aria-label={t.settingsTip}
               className="lj-icon-btn relative h-7 w-7"
             >
               <Settings className="h-3.5 w-3.5" />
@@ -216,14 +220,14 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           </FloatingTooltip>
 
           <FloatingTooltip
-            label="关联与文件属性"
+            label={t.inspectorTip}
             shortcut={formatShortcut(isMac, 'Mod+Shift+I')}
             placement="bottom"
           >
             <button
               type="button"
               onClick={onToggleInspector}
-              aria-label="展开/收起关联与文件属性面板"
+              aria-label={t.inspectorTip}
               className={`lj-icon-btn h-7 w-7 ${inspectorOpen ? 'bg-gray-100 text-gray-900' : ''}`}
             >
               <Info className="h-3.5 w-3.5" />
@@ -235,7 +239,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       {/* Row 2: Dedicated Multi-File Tab Bar */}
       {tabs.length > 0 && (
         <nav
-          aria-label="文档标签页"
+          aria-label={t.tabsAria}
           className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-gray-200 bg-gray-50 px-3"
         >
           {tabs.map((tab) => {
@@ -262,13 +266,13 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                   className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
                 >
                   {tab.isDirty && (
-                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-500" title="有未保存改动" />
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-500" title={t.dirtyTitle} />
                   )}
                   <span className="truncate">{tab.title}</span>
                 </button>
                 <button
                   type="button"
-                  aria-label={`关闭 ${tab.title}`}
+                  aria-label={`${t.closeTabPrefix}${tab.title}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     onCloseTab(tab.tabId);
@@ -283,11 +287,11 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             );
           })}
 
-          <FloatingTooltip label="新建笔记" shortcut={formatShortcut(isMac, 'Mod+N')} placement="bottom">
+          <FloatingTooltip label={t.newNote} shortcut={formatShortcut(isMac, 'Mod+N')} placement="bottom">
             <button
               type="button"
               onClick={onNewNote}
-              aria-label="新建笔记"
+              aria-label={t.newNote}
               className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-gray-500 hover:bg-gray-200/70 hover:text-gray-900"
             >
               <Plus className="h-3.5 w-3.5" />

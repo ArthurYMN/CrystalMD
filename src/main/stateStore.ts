@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import type { PersistedAppState } from '../shared/types.js';
+import { normalizeLocale } from '../shared/i18n.js';
 
 export const DEFAULT_MCP_PORT = 47821;
 
@@ -60,6 +61,7 @@ const DEFAULT_STATE: StoredSchema = {
   mcpPort: DEFAULT_MCP_PORT,
   mcpRequireToken: false,
   mcpAuthToken: '',
+  locale: 'zh-CN',
 };
 
 export class StateStore {
@@ -118,6 +120,7 @@ export class StateStore {
         typeof parsed.mcpAuthToken === 'string' && parsed.mcpAuthToken.trim().length >= 16
           ? parsed.mcpAuthToken.trim()
           : generateMcpToken();
+      this.state.locale = normalizeLocale(parsed.locale);
     } catch {
       this.state = { ...DEFAULT_STATE, mcpAuthToken: generateMcpToken() };
     }
@@ -158,6 +161,7 @@ export class StateStore {
         typeof patch.mcpAuthToken === 'string' && patch.mcpAuthToken.trim().length >= 16
           ? patch.mcpAuthToken.trim()
           : this.state.mcpAuthToken || generateMcpToken(),
+      locale: patch.locale !== undefined ? normalizeLocale(patch.locale) : this.state.locale,
     };
     await this.flush();
     return this.getPublicState();

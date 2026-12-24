@@ -246,9 +246,14 @@ function sendMenuAction(action: MenuAction): void {
 function registerIpcHandlers(): void {
   ipcMain.handle('app:get-state', () => stateStore.getPublicState());
 
-  ipcMain.handle('app:save-state', (_event, patch: Partial<PersistedAppState>) =>
-    stateStore.update(patch)
-  );
+  ipcMain.handle('app:save-state', async (_event, patch: Partial<PersistedAppState>) => {
+    const prevLocale = stateStore.getPublicState().locale;
+    const saved = await stateStore.update(patch);
+    if (saved.locale !== prevLocale) {
+      installAppMenu(sendMenuAction, saved.locale);
+    }
+    return saved;
+  });
 
   ipcMain.handle('state:remove-recent-workspace', (_event, rootPath: string) =>
     stateStore.removeRecentWorkspace(rootPath)
@@ -526,7 +531,7 @@ app.whenReady().then(async () => {
   });
 
   registerIpcHandlers();
-  installAppMenu(sendMenuAction);
+  installAppMenu(sendMenuAction, initialState.locale);
 
   const startupArgs = extractPathsFromArgv(process.argv);
   if (startupArgs.length > 0) {

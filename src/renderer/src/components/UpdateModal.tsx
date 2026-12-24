@@ -7,6 +7,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
+import { UI_COPY, type AppLocale } from '../../../shared/i18n.js';
 import type { UpdateStatusState } from '../../../shared/types.js';
 import { formatDateTime } from '../utils/datetime.js';
 import { NativeModal } from './NativeModal.js';
@@ -25,6 +26,7 @@ function formatBytes(bytes: number): string {
 
 interface UpdateModalProps {
   open: boolean;
+  locale: AppLocale;
   updateState: UpdateStatusState | null;
   appVersion: string;
   customServerUrl: string;
@@ -38,6 +40,7 @@ interface UpdateModalProps {
 
 export const UpdateModal: React.FC<UpdateModalProps> = ({
   open,
+  locale,
   updateState,
   appVersion,
   customServerUrl,
@@ -57,13 +60,14 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
     setLocalError(null);
   }, [open]);
 
+  const t = UI_COPY[locale].updateModal;
   const status = updateState?.status ?? 'idle';
   const manifest = updateState?.manifest ?? null;
   const asset = updateState?.selectedAsset ?? null;
   const progress = updateState?.downloadProgress ?? null;
   const displayVersion = updateState?.currentVersion || appVersion;
   const channelText =
-    updateState?.serverChannelLabel || (customServerUrl ? '自定义更新源' : '官方更新服务');
+    updateState?.serverChannelLabel || (customServerUrl ? t.customSource : t.officialSource);
 
   async function handleInstallClick() {
     setLocalError(null);
@@ -80,7 +84,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
     <NativeModal
       open={open}
       onClose={onClose}
-      title="软件更新"
+      title={t.title}
       maxWidthClass="max-w-lg"
       error={localError || updateState?.error || null}
       onDismissError={() => setLocalError(null)}
@@ -89,11 +93,11 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         {/* Version & Channel Summary */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5">
           <div>
-            <div className="text-[11px] text-gray-500">当前客户端版本</div>
+            <div className="text-[11px] text-gray-500">{t.currentVersion}</div>
             <div className="font-mono text-sm font-bold text-gray-900">v{displayVersion}</div>
           </div>
           <div className="text-right">
-            <div className="text-[11px] text-gray-500">更新通道 / 签名指纹</div>
+            <div className="text-[11px] text-gray-500">{t.channelAndKey}</div>
             <div className="font-mono text-[11px] text-gray-700">
               {channelText}
               {updateState?.keyFingerprint ? ` · ${updateState.keyFingerprint}` : ''}
@@ -111,7 +115,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         {status === 'checking' && (
           <div className="flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-3 text-blue-700">
             <RefreshCw className="h-4 w-4 animate-spin" />
-            <span>正在检测最新版本...</span>
+            <span>{t.checking}</span>
           </div>
         )}
 
@@ -119,7 +123,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
           <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-emerald-800">
             <div className="flex items-center gap-2">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
-              <span>当前已是最新版本</span>
+              <span>{t.upToDate}</span>
             </div>
             {updateState?.checkedAt && (
               <span className="font-mono text-[10px] opacity-80">
@@ -131,7 +135,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
 
         {status === 'idle' && (
           <div className="rounded-xl border border-gray-200 bg-white px-3.5 py-3 text-gray-600">
-            点击下方「检查更新」即可核对最新版本（内置 Ed25519 数字签名与 SHA-512 完整性校验）。
+            {t.idleHint}
           </div>
         )}
 
@@ -142,11 +146,11 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 <div className="flex items-center gap-1.5">
                   <Sparkles className="h-4 w-4 text-blue-600" />
                   <span className="font-mono text-sm font-bold text-gray-900">
-                    发现新版本 v{manifest.version}
+                    {t.newVersionPrefix}{manifest.version}
                   </span>
                   {manifest.mandatory && (
                     <span className="rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700">
-                      建议立即更新
+                      {t.mandatory}
                     </span>
                   )}
                 </div>
@@ -172,14 +176,14 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 </div>
               ) : (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
-                  暂未发布适配当前系统平台（{window.crystalAPI.getPlatform()}）的安装包。
+                  {t.unsupportedPlatformPrefix}{window.crystalAPI.getPlatform()}{t.unsupportedPlatformSuffix}
                 </div>
               )}
 
               {status === 'downloading' && progress && (
                 <div className="space-y-1">
                   <div className="flex items-center justify-between font-mono text-[11px] text-blue-700">
-                    <span>正在下载并校验 SHA-512...</span>
+                    <span>{t.downloading}</span>
                     <span>
                       {progress.percent}% · {formatBytes(progress.downloadedBytes)} /{' '}
                       {formatBytes(progress.totalBytes)}
@@ -208,7 +212,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               }}
               className="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 font-medium text-gray-600 hover:bg-gray-50 hover:text-gray-900"
             >
-              <Settings className="h-3.5 w-3.5" /> 更新设置
+              <Settings className="h-3.5 w-3.5" /> {t.openSettings}
             </button>
             {status === 'available' && manifest && !manifest.mandatory && (
               <button
@@ -216,7 +220,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 onClick={() => void onSkipVersion(manifest.version).then(onClose)}
                 className="rounded-lg border border-gray-200 px-3 py-1.5 font-medium text-gray-600 hover:bg-gray-50"
               >
-                跳过此版本
+                {t.skipVersion}
               </button>
             )}
           </div>
@@ -229,7 +233,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${status === 'checking' ? 'animate-spin' : ''}`} />
-              检查更新
+              {t.checkNow}
             </button>
 
             {status === 'available' && asset && (
@@ -238,7 +242,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 onClick={() => void onDownloadUpdate()}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-gray-900 px-3.5 py-1.5 font-medium text-white hover:bg-gray-800"
               >
-                <ArrowDownToLine className="h-3.5 w-3.5" /> 下载更新
+                <ArrowDownToLine className="h-3.5 w-3.5" /> {t.downloadNow}
               </button>
             )}
 
@@ -248,7 +252,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 onClick={() => void handleInstallClick()}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-gray-900 px-3.5 py-1.5 font-medium text-white hover:bg-gray-800"
               >
-                <ShieldCheck className="h-3.5 w-3.5" /> 立即安装并重启
+                <ShieldCheck className="h-3.5 w-3.5" /> {t.installRestart}
               </button>
             )}
           </div>

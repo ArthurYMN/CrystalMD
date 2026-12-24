@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronsLeft, ChevronsRight, Folder, RotateCcw, Sparkles } from 'lucide-react';
+import { UI_COPY, normalizeLocale, type AppLocale } from '../../shared/i18n.js';
 import type {
   AgentEditReviewState,
   BacklinkItem,
@@ -138,6 +139,7 @@ export const App: React.FC = () => {
   const [mcpPort, setMcpPort] = useState(47821);
   const [mcpRequireToken, setMcpRequireToken] = useState(false);
   const [mcpAuthToken, setMcpAuthToken] = useState('');
+  const [locale, setLocale] = useState<AppLocale>('zh-CN');
 
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [settingsModalTab, setSettingsModalTab] = useState<SettingsTab>('general');
@@ -431,6 +433,7 @@ export const App: React.FC = () => {
       setMcpPort(state.mcpPort ?? 47821);
       setMcpRequireToken(state.mcpRequireToken ?? false);
       setMcpAuthToken(state.mcpAuthToken ?? '');
+      setLocale(normalizeLocale(state.locale));
       setIsDark(resolveDarkState(getStoredThemePreference()));
 
       const [ver, upState, initialMcpStatus] = await Promise.all([
@@ -1459,6 +1462,7 @@ export const App: React.FC = () => {
     >
       <TitleBar
         isMac={isMac}
+        locale={locale}
         tabs={tabs.map((t) => ({
           tabId: t.tabId,
           filePath: t.filePath,
@@ -1751,6 +1755,7 @@ export const App: React.FC = () => {
         ) : (
           <WelcomeView
             isMac={isMac}
+            locale={locale}
             recentWorkspaces={recentWorkspaces}
             recentFiles={recentFiles}
             onNewNote={() => void handleNewNote()}
@@ -1830,6 +1835,7 @@ export const App: React.FC = () => {
       {/* Software Update Modal */}
       <UpdateModal
         open={updateModalOpen}
+        locale={locale}
         updateState={updateState}
         appVersion={appVersion}
         customServerUrl={customUpdateServerUrl}
@@ -1852,6 +1858,7 @@ export const App: React.FC = () => {
       <SettingsModal
         open={settingsModalOpen}
         initialTab={settingsModalTab}
+        locale={locale}
         themePref={themePref}
         defaultMode={mode}
         autoSave={autoSave}
@@ -1870,6 +1877,10 @@ export const App: React.FC = () => {
         autoCheckUpdates={autoCheckUpdates}
         customPublicKey={customUpdatePublicKey}
         onClose={() => setSettingsModalOpen(false)}
+        onChangeLocale={async (nextLocale) => {
+          const saved = await window.crystalAPI.saveState({ locale: nextLocale });
+          setLocale(normalizeLocale(saved.locale));
+        }}
         onChangeTheme={(pref) => {
           setThemePref(pref);
           setIsDark(applyThemePreference(pref));
@@ -1931,6 +1942,7 @@ export const App: React.FC = () => {
       {/* Built-in Local Help Manual Modal */}
       <HelpModal
         open={helpModalOpen}
+        locale={locale}
         initialSection={helpModalSection}
         isMac={isMac}
         mcpPort={mcpStatus?.port ?? mcpPort}
@@ -1948,17 +1960,25 @@ export const App: React.FC = () => {
         onClose={() => {
           if (!trashing) setConfirmTrash(null);
         }}
-        title={confirmTrash?.isDirectory ? '移出目录到废纸篓' : '移出笔记到废纸篓'}
+        title={
+          confirmTrash?.isDirectory
+            ? UI_COPY[locale].trashModal.titleDir
+            : UI_COPY[locale].trashModal.titleFile
+        }
         maxWidthClass="max-w-md"
       >
         {confirmTrash && (
           <div className="space-y-4 text-xs">
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
               <div className="font-semibold">
-                确定将{confirmTrash.isDirectory ? '文件夹' : '文件'}「{confirmTrash.label}」移入系统废纸篓吗？
+                {UI_COPY[locale].trashModal.confirmPrefix}
+                {confirmTrash.isDirectory
+                  ? UI_COPY[locale].trashModal.dir
+                  : UI_COPY[locale].trashModal.file}
+                「{confirmTrash.label}」{UI_COPY[locale].trashModal.confirmSuffix}
               </div>
               <p className="mt-1.5 text-amber-800">
-                操作将调用系统回收站机制，后续仍可在系统废纸篓 / 回收站中找回。
+                {UI_COPY[locale].trashModal.hint}
               </p>
             </div>
             <div className="flex justify-end gap-2">
@@ -1969,7 +1989,7 @@ export const App: React.FC = () => {
                 onClick={() => setConfirmTrash(null)}
                 className="rounded-lg border border-gray-200 px-3 py-1.5 font-medium text-gray-700 hover:bg-gray-50"
               >
-                取消
+                {UI_COPY[locale].common.cancel}
               </button>
               <button
                 type="button"
@@ -1977,7 +1997,7 @@ export const App: React.FC = () => {
                 onClick={() => void handleConfirmTrash()}
                 className="rounded-lg bg-rose-600 px-3 py-1.5 font-medium text-white hover:bg-rose-700 disabled:opacity-50"
               >
-                {trashing ? '处理中...' : '确认移入废纸篓'}
+                {trashing ? UI_COPY[locale].trashModal.working : UI_COPY[locale].trashModal.ok}
               </button>
             </div>
           </div>
@@ -2001,7 +2021,7 @@ export const App: React.FC = () => {
               </span>
               <span className="shrink-0 rounded-full bg-emerald-500/10 px-2 py-0.5 font-mono text-[10.5px] font-medium text-emerald-700 dark:text-emerald-300">
                 {agentReview.oldText.length > 0 ? `-${agentReview.oldText.length} ` : ''}
-                +{agentReview.newText.length} 字
+                +{agentReview.newText.length} {UI_COPY[locale].common.charsUnit}
               </span>
             </div>
           </div>
@@ -2010,19 +2030,19 @@ export const App: React.FC = () => {
               type="button"
               onClick={handleUndoAgentReview}
               className="inline-flex items-center gap-1 rounded-full border border-[var(--lj-border-strong)] bg-[var(--lj-surface)] px-2.5 py-1 text-xs font-medium text-[var(--lj-text)] transition hover:bg-[var(--lj-hover)]"
-              title="撤销 Agent 修改并恢复原文"
+              title={UI_COPY[locale].agentBubble.undoTitle}
             >
               <RotateCcw className="h-3 w-3" />
-              撤销
+              {UI_COPY[locale].common.undo}
             </button>
             <button
               type="button"
               onClick={handleAcceptAgentReview}
               className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-emerald-500"
-              title="确认保留本次修改并清除高亮"
+              title={UI_COPY[locale].agentBubble.acceptTitle}
             >
               <Check className="h-3 w-3" />
-              确认
+              {UI_COPY[locale].common.confirm}
             </button>
           </div>
         </div>

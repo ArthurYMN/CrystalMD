@@ -1,11 +1,13 @@
 import React from 'react';
 import { Clock, FilePlus, FileText, FolderOpen, Trash2, X } from 'lucide-react';
+import { UI_COPY, type AppLocale } from '../../../shared/i18n.js';
 import { formatShortcut } from '../utils/shortcuts.js';
 import { BrandMark } from './BrandLogo.js';
 import { FloatingTooltip } from './FloatingTooltip.js';
 
 interface WelcomeViewProps {
   isMac: boolean;
+  locale: AppLocale;
   recentWorkspaces: string[];
   recentFiles: string[];
   onNewNote: () => void;
@@ -27,6 +29,7 @@ function handleCardPointerMove(e: React.MouseEvent<HTMLButtonElement>) {
 
 export const WelcomeView: React.FC<WelcomeViewProps> = ({
   isMac,
+  locale,
   recentWorkspaces,
   recentFiles,
   onNewNote,
@@ -39,6 +42,8 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
   onRemoveRecentFile,
   onClearRecentFiles,
 }) => {
+  const t = UI_COPY[locale].welcome;
+  const tc = UI_COPY[locale].common;
   return (
     <div className="crystal-welcome-stage relative flex min-h-0 flex-1 flex-col overflow-hidden bg-white">
       {/* Subtle architectural dot-grid & prism ambient field (clipped inside outer stage) */}
@@ -95,7 +100,7 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
 
           <h1 className="crystal-stagger-2 text-2xl font-bold tracking-tight text-gray-900">CrystalMD</h1>
           <p className="crystal-stagger-2 mt-1.5 text-xs tracking-wide text-gray-500">
-            本地 Markdown 创作空间 · 棱镜排版 · 双向图谱 · 极速大纲
+            {t.tagline}
           </p>
         </div>
 
@@ -114,8 +119,8 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
               </kbd>
             </div>
             <div>
-              <div className="text-xs font-semibold text-gray-900">新建本地笔记</div>
-              <div className="mt-0.5 text-[11px] text-gray-500">立即开始书写并保存为 .md</div>
+              <div className="text-xs font-semibold text-gray-900">{t.newNoteTitle}</div>
+              <div className="mt-0.5 text-[11px] text-gray-500">{t.newNoteSub}</div>
             </div>
           </button>
 
@@ -132,8 +137,8 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
               </kbd>
             </div>
             <div>
-              <div className="text-xs font-semibold text-gray-900">打开 Markdown 文件</div>
-              <div className="mt-0.5 text-[11px] text-gray-500">支持拖入或设为系统默认打开方式</div>
+              <div className="text-xs font-semibold text-gray-900">{t.openFileTitle}</div>
+              <div className="mt-0.5 text-[11px] text-gray-500">{t.openFileSub}</div>
             </div>
           </button>
 
@@ -150,8 +155,8 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
               </kbd>
             </div>
             <div>
-              <div className="text-xs font-semibold text-gray-900">打开文件夹工作区</div>
-              <div className="mt-0.5 text-[11px] text-gray-500">统一管理多级目录与双向链接</div>
+              <div className="text-xs font-semibold text-gray-900">{t.openFolderTitle}</div>
+              <div className="mt-0.5 text-[11px] text-gray-500">{t.openFolderSub}</div>
             </div>
           </button>
         </div>
@@ -161,17 +166,17 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
           <div className="rounded-xl border border-gray-200 bg-white/90 p-4 backdrop-blur-xs">
             <div className="mb-2.5 flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-800">
-                <Clock className="h-3.5 w-3.5 text-gray-500" /> 最近文件夹
+                <Clock className="h-3.5 w-3.5 text-gray-500" /> {t.recentFolders}
               </div>
               {recentWorkspaces.length > 0 && (
-                <FloatingTooltip label="清空全部最近文件夹记录" placement="top">
+                <FloatingTooltip label={t.clearAllFoldersTip} placement="top">
                   <button
                     type="button"
                     onClick={onClearRecentWorkspaces}
-                    aria-label="清空最近文件夹"
+                    aria-label={t.clearAllFoldersTip}
                     className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-gray-400 hover:bg-gray-100 hover:text-gray-700"
                   >
-                    <Trash2 className="h-3 w-3" /> 清空
+                    <Trash2 className="h-3 w-3" /> {tc.clear}
                   </button>
                 </FloatingTooltip>
               )}
@@ -192,10 +197,10 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
                     </span>
                     <span className="truncate font-mono text-[10px] text-gray-400">{ws}</span>
                   </button>
-                  <FloatingTooltip label="删除此条记录" placement="top">
+                  <FloatingTooltip label={t.removeItemTip} placement="top">
                     <button
                       type="button"
-                      aria-label={`移除最近文件夹 ${ws}`}
+                      aria-label={`${t.removeItemTip} ${ws}`}
                       onClick={(e) => {
                         e.stopPropagation();
                         onRemoveRecentWorkspace(ws);
@@ -208,7 +213,7 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
                 </div>
               ))}
               {recentWorkspaces.length === 0 && (
-                <p className="py-4 text-center text-[11px] text-gray-400">暂无最近文件夹记录</p>
+                <p className="py-4 text-center text-[11px] text-gray-400">{t.emptyFolders}</p>
               )}
             </div>
           </div>
@@ -216,17 +221,17 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
           <div className="rounded-xl border border-gray-200 bg-white/90 p-4 backdrop-blur-xs">
             <div className="mb-2.5 flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-800">
-                <Clock className="h-3.5 w-3.5 text-gray-500" /> 最近文件
+                <Clock className="h-3.5 w-3.5 text-gray-500" /> {t.recentFiles}
               </div>
               {recentFiles.length > 0 && (
-                <FloatingTooltip label="清空全部最近文件记录" placement="top">
+                <FloatingTooltip label={t.clearAllFilesTip} placement="top">
                   <button
                     type="button"
                     onClick={onClearRecentFiles}
-                    aria-label="清空最近文件"
+                    aria-label={t.clearAllFilesTip}
                     className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-gray-400 hover:bg-gray-100 hover:text-gray-700"
                   >
-                    <Trash2 className="h-3 w-3" /> 清空
+                    <Trash2 className="h-3 w-3" /> {tc.clear}
                   </button>
                 </FloatingTooltip>
               )}
@@ -247,10 +252,10 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
                     </span>
                     <span className="truncate font-mono text-[10px] text-gray-400">{fp}</span>
                   </button>
-                  <FloatingTooltip label="删除此条记录" placement="top">
+                  <FloatingTooltip label={t.removeItemTip} placement="top">
                     <button
                       type="button"
-                      aria-label={`移除最近文件 ${fp}`}
+                      aria-label={`${t.removeItemTip} ${fp}`}
                       onClick={(e) => {
                         e.stopPropagation();
                         onRemoveRecentFile(fp);
@@ -263,7 +268,7 @@ export const WelcomeView: React.FC<WelcomeViewProps> = ({
                 </div>
               ))}
               {recentFiles.length === 0 && (
-                <p className="py-4 text-center text-[11px] text-gray-400">暂无最近文件记录</p>
+                <p className="py-4 text-center text-[11px] text-gray-400">{t.emptyFiles}</p>
               )}
             </div>
           </div>

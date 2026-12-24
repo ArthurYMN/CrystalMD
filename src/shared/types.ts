@@ -1,3 +1,6 @@
+import type { AppLocale } from './i18n.js';
+
+export type { AppLocale };
 export type EditorViewMode = 'wysiwyg' | 'split' | 'preview';
 export type ThemePreference = 'system' | 'light' | 'dark';
 
@@ -82,6 +85,7 @@ export interface PersistedAppState {
   mcpPort: number;
   mcpRequireToken: boolean;
   mcpAuthToken: string;
+  locale: AppLocale;
 }
 
 export interface UpdateAssetInfo {
