@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="./README.md">简体中文</a> · <a href="./README.en.md"><strong>English</strong></a>
+  <a href="https://crystalmd.arthurymn.com/"><strong>Website</strong></a> · <a href="./README.md">简体中文</a> · <a href="./README.en.md"><strong>English</strong></a> · <a href="https://github.com/ArthurYMN/CrystalMD/releases/latest">Download Latest</a>
 </p>
 
 <p align="center">
