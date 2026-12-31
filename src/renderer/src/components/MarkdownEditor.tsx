@@ -450,7 +450,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
   const titleInputRef = useRef<HTMLInputElement>(null);
   const titleBeforeEditRef = useRef(doc.title);
   const [viewMenuOpen, setViewMenuOpen] = useState(false);
+  const [headingMenuOpen, setHeadingMenuOpen] = useState(false);
+  const [docLinkMenuOpen, setDocLinkMenuOpen] = useState(false);
   const viewMenuWrapRef = useRef<HTMLDivElement>(null);
+  const headingMenuWrapRef = useRef<HTMLDivElement>(null);
+  const docLinkMenuWrapRef = useRef<HTMLDivElement>(null);
   const [previewCollapsed, setPreviewCollapsed] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [imageTip, setImageTip] = useState<{ text: string; tone: 'success' | 'info' | 'warning' } | null>(null);
@@ -590,6 +594,12 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
   }, [doc.tabId, doc.title]);
 
   useEffect(() => {
+    setViewMenuOpen(false);
+    setHeadingMenuOpen(false);
+    setDocLinkMenuOpen(false);
+  }, [doc.tabId]);
+
+  useEffect(() => {
     if (!titleEditing) return;
     const input = titleInputRef.current;
     if (!input) return;
@@ -598,18 +608,33 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
   }, [titleEditing]);
 
   useEffect(() => {
-    if (!viewMenuOpen) return;
+    if (!viewMenuOpen && !headingMenuOpen && !docLinkMenuOpen) return;
     const onDown = (e: MouseEvent) => {
-      if (viewMenuWrapRef.current && !viewMenuWrapRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (viewMenuOpen && viewMenuWrapRef.current && !viewMenuWrapRef.current.contains(target)) {
         setViewMenuOpen(false);
+      }
+      if (headingMenuOpen && headingMenuWrapRef.current && !headingMenuWrapRef.current.contains(target)) {
+        setHeadingMenuOpen(false);
+      }
+      if (docLinkMenuOpen && docLinkMenuWrapRef.current && !docLinkMenuWrapRef.current.contains(target)) {
+        setDocLinkMenuOpen(false);
       }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        setViewMenuOpen(false);
-        viewMenuWrapRef.current?.querySelector<HTMLButtonElement>('[data-wiki-view-trigger]')?.focus();
+        if (viewMenuOpen) {
+          setViewMenuOpen(false);
+          viewMenuWrapRef.current?.querySelector<HTMLButtonElement>('[data-wiki-view-trigger]')?.focus();
+        }
+        if (headingMenuOpen) {
+          setHeadingMenuOpen(false);
+        }
+        if (docLinkMenuOpen) {
+          setDocLinkMenuOpen(false);
+        }
       }
     };
     window.addEventListener('mousedown', onDown);
@@ -618,7 +643,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       window.removeEventListener('mousedown', onDown);
       window.removeEventListener('keydown', onKey, true);
     };
-  }, [viewMenuOpen]);
+  }, [viewMenuOpen, headingMenuOpen, docLinkMenuOpen]);
 
   const [formatPainter, setFormatPainter] = useState<{
     snapshot: FormatPainterSnapshot;
@@ -2111,7 +2136,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
           aria-haspopup="menu"
           aria-expanded={viewMenuOpen}
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => setViewMenuOpen((v) => !v)}
+          onClick={() => {
+            setHeadingMenuOpen(false);
+            setDocLinkMenuOpen(false);
+            setViewMenuOpen((v) => !v);
+          }}
           className={`inline-flex items-center gap-0.5 rounded p-1.5 text-gray-700 transition hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10 ${
             viewMenuOpen ? 'bg-gray-100 dark:bg-white/10' : ''
           }`}
@@ -2630,22 +2659,68 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
 
                 <span className="mx-0.5 h-4 w-px bg-gray-200" aria-hidden="true" />
 
-                <FloatingTooltip label="标题级别（正文 / H1–H6）" shortcut={formatShortcut(isMac, 'Mod+Alt+1..6')} placement="bottom">
-                  <select
-                    aria-label="标题级别"
-                    value={currentHeadingValue}
-                    onChange={(e) => handleHeadingSelect(e.target.value)}
-                    className="rounded border border-gray-200 bg-white px-2 py-1 text-[11px] font-medium text-gray-700 focus:border-gray-900 focus:outline-none"
-                  >
-                    <option value="p">正文</option>
-                    <option value="h1">H1 一级标题</option>
-                    <option value="h2">H2 二级标题</option>
-                    <option value="h3">H3 三级标题</option>
-                    <option value="h4">H4 四级标题</option>
-                    <option value="h5">H5 五级标题</option>
-                    <option value="h6">H6 六级标题</option>
-                  </select>
-                </FloatingTooltip>
+                {/* Heading Dropdown (正文 + H1~H6, custom menu avoids sticky select scroll-jump) */}
+                <div ref={headingMenuWrapRef} className="relative inline-flex shrink-0">
+                  <FloatingTooltip label="标题级别（正文 / H1–H6）" shortcut={formatShortcut(isMac, 'Mod+Alt+1..6')} placement="bottom">
+                    <button
+                      type="button"
+                      data-wiki-heading-trigger="true"
+                      aria-label="标题级别"
+                      aria-haspopup="menu"
+                      aria-expanded={headingMenuOpen}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        setViewMenuOpen(false);
+                        setDocLinkMenuOpen(false);
+                        setHeadingMenuOpen((v) => !v);
+                      }}
+                      className={`inline-flex items-center gap-1 rounded border border-gray-200 bg-white px-2 py-1 text-[11px] font-medium text-gray-700 transition hover:bg-gray-50 ${
+                        headingMenuOpen ? 'border-gray-400 bg-gray-50' : ''
+                      }`}
+                    >
+                      <span>
+                        {currentHeadingValue === 'p' ? '正文' : currentHeadingValue.toUpperCase()}
+                      </span>
+                      <ChevronDown className="h-3 w-3 opacity-60" aria-hidden="true" />
+                    </button>
+                  </FloatingTooltip>
+                  {headingMenuOpen && (
+                    <div
+                      role="menu"
+                      aria-label="标题级别"
+                      className="absolute left-0 top-full z-40 mt-1.5 w-36 rounded-xl border border-gray-200 bg-white p-1 shadow-lg"
+                    >
+                      {[
+                        { value: 'p', label: '正文', cls: 'text-xs font-normal' },
+                        { value: 'h1', label: 'H1 一级标题', cls: 'text-sm font-bold' },
+                        { value: 'h2', label: 'H2 二级标题', cls: 'text-[13px] font-bold' },
+                        { value: 'h3', label: 'H3 三级标题', cls: 'text-xs font-semibold' },
+                        { value: 'h4', label: 'H4 四级标题', cls: 'text-xs font-medium' },
+                        { value: 'h5', label: 'H5 五级标题', cls: 'text-[11px] font-medium' },
+                        { value: 'h6', label: 'H6 六级标题', cls: 'text-[11px] font-normal text-gray-500' },
+                      ].map((opt) => (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={currentHeadingValue === opt.value}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            handleHeadingSelect(opt.value);
+                            setHeadingMenuOpen(false);
+                          }}
+                          className={`flex w-full items-center rounded-lg px-2.5 py-1.5 text-left transition ${opt.cls} ${
+                            currentHeadingValue === opt.value
+                              ? 'bg-gray-900 text-white'
+                              : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
 
                 <span className="mx-0.5 h-4 w-px bg-gray-200" aria-hidden="true" />
 
@@ -2869,25 +2944,57 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
                 </FloatingTooltip>
 
                 {workspaceDocs.length > 0 && (
-                  <select
-                    aria-label="插入笔记双链"
-                    defaultValue=""
-                    onChange={(e) => {
-                      const targetTitle = e.target.value;
-                      if (targetTitle) insertWikiLink(targetTitle);
-                      e.target.value = '';
-                    }}
-                    className="max-w-40 rounded border border-gray-200 bg-white px-2 py-1 text-[11px] text-gray-700"
-                  >
-                    <option value="">+ 笔记双链...</option>
-                    {workspaceDocs
-                      .filter((d) => d.path !== doc.filePath)
-                      .map((d) => (
-                        <option key={d.path} value={d.title}>
-                          {d.title}
-                        </option>
-                      ))}
-                  </select>
+                  <div ref={docLinkMenuWrapRef} className="relative inline-flex shrink-0">
+                    <button
+                      type="button"
+                      data-wiki-doclink-trigger="true"
+                      aria-label="插入笔记双链"
+                      aria-haspopup="menu"
+                      aria-expanded={docLinkMenuOpen}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        setViewMenuOpen(false);
+                        setHeadingMenuOpen(false);
+                        setDocLinkMenuOpen((v) => !v);
+                      }}
+                      className={`inline-flex items-center gap-1 rounded border border-gray-200 bg-white px-2 py-1 text-[11px] text-gray-700 transition hover:bg-gray-50 ${
+                        docLinkMenuOpen ? 'border-gray-400 bg-gray-50' : ''
+                      }`}
+                    >
+                      <span>+ 笔记双链</span>
+                      <ChevronDown className="h-3 w-3 opacity-60" aria-hidden="true" />
+                    </button>
+                    {docLinkMenuOpen && (
+                      <div
+                        role="menu"
+                        aria-label="插入笔记双链"
+                        className="absolute left-0 top-full z-40 mt-1.5 max-h-64 w-56 overflow-auto rounded-xl border border-gray-200 bg-white p-1 shadow-lg"
+                      >
+                        {workspaceDocs.filter((d) => d.path !== doc.filePath).length === 0 ? (
+                          <div className="px-2.5 py-2 text-[11px] text-gray-400">暂无可链接的其他笔记</div>
+                        ) : (
+                          workspaceDocs
+                            .filter((d) => d.path !== doc.filePath)
+                            .map((d) => (
+                              <button
+                                key={d.path}
+                                type="button"
+                                role="menuitem"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => {
+                                  insertWikiLink(d.title);
+                                  setDocLinkMenuOpen(false);
+                                }}
+                                className="flex w-full items-center truncate rounded-lg px-2.5 py-1.5 text-left text-[11px] text-gray-700 transition hover:bg-gray-100 hover:text-gray-900"
+                                title={d.title}
+                              >
+                                <span className="truncate">{d.title}</span>
+                              </button>
+                            ))
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )}
 
                 <div className="ml-auto flex items-center gap-1">

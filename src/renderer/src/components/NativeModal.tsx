@@ -20,6 +20,7 @@ export const NativeModal: React.FC<NativeModalProps> = ({
   onDismissError,
 }) => {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
 
   useEffect(() => {
@@ -31,6 +32,12 @@ export const NativeModal: React.FC<NativeModalProps> = ({
       dialog.close();
     }
   }, [open]);
+
+  useEffect(() => {
+    if (error && errorRef.current) {
+      errorRef.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [error]);
 
   return (
     <dialog
@@ -63,6 +70,7 @@ export const NativeModal: React.FC<NativeModalProps> = ({
       <div className="p-5">
         {error && (
           <div
+            ref={errorRef}
             role="alert"
             className="mb-3 flex items-start justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
           >
